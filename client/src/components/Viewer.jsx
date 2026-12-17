@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { getRepo } from '../api.js';
 import { fmtDate } from '../lib.js';
+import { replayCommitHref } from '../commit-link.js';
 import { useReplay } from './useReplay.js';
 import Graph from './Graph.jsx';
 import Heatmap from './Heatmap.jsx';
@@ -9,6 +10,10 @@ import FilePanel from './FilePanel.jsx';
 
 export default function Viewer() {
   const { owner, name } = useParams();
+  return <RepositoryViewer key={JSON.stringify([owner, name])} owner={owner} name={name} />;
+}
+
+function RepositoryViewer({ owner, name }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
 
@@ -47,6 +52,7 @@ function Loaded({ data, owner, name }) {
   const [colorMode, setColorMode] = useState('lang');
   const [copied, setCopied] = useState(false);
   const idx = Math.floor(pos);
+  const commitHref = replayCommitHref(owner, name, data.commits[idx], playing);
 
   // playback: about 30 seconds from start to end at 1x
   useEffect(() => {
@@ -162,7 +168,7 @@ function Loaded({ data, owner, name }) {
         </aside>
       </div>
 
-      <footer className="flex items-center gap-3 border-t border-line bg-panel px-4 py-3">
+      <footer className="flex flex-wrap items-center gap-3 border-t border-line bg-panel px-4 py-3">
         <button onClick={togglePlay} className="w-16 rounded bg-ember py-1 font-medium text-ink">
           {playing ? 'Pause' : 'Play'}
         </button>
@@ -176,7 +182,7 @@ function Loaded({ data, owner, name }) {
             setPlaying(false);
             setPos(Number(e.target.value));
           }}
-          className="flex-1 accent-[#ffb347]"
+          className="min-w-24 flex-1 accent-[#ffb347]"
         />
         <select
           value={speed}
@@ -188,6 +194,17 @@ function Loaded({ data, owner, name }) {
             <option key={s} value={s}>{s}x</option>
           ))}
         </select>
+        {commitHref && (
+          <a
+            href={commitHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Opens in a new tab"
+            className="rounded px-2 py-1 text-sm text-ember underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ember"
+          >
+            View commit on GitHub
+          </a>
+        )}
       </footer>
     </div>
   );

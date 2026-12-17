@@ -23,7 +23,7 @@ RepoSchema.index({ key: 1, headSha: 1 }, { unique: true });
 const ChunkSchema = new Schema({
   repoId: { type: Schema.Types.ObjectId, index: true },
   seq: Number,
-  commits: [Schema.Types.Mixed], // { t, a, f: [[fileIdx, add, del]] }
+  commits: [Schema.Types.Mixed], // { sha, t, a, f: [[fileIdx, add, del]] }
 });
 
 export const Repo = mongoose.model('Repo', RepoSchema);

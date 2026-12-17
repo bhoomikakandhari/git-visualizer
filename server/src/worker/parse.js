@@ -16,13 +16,13 @@ export async function cloneBare(url, dir) {
  * Reads `git log --numstat` and returns:
  *  authors: [name]
  *  files:   [path]
- *  commits: [{ t: unixTime, a: authorIndex, f: [[fileIndex, added, deleted], ...] }]
+ *  commits: [{ sha: fullCommitId, t: unixTime, a: authorIndex, f: [[fileIndex, added, deleted], ...] }]
  * Commits are sorted oldest to newest.
  */
 export async function parseLog(dir, { maxCommits = 30000, onProgress } = {}) {
   const args = [
     '--git-dir', dir, 'log', '--no-merges', '--no-renames', '--numstat',
-    `--max-count=${maxCommits}`, '--format=%x01%an%x1f%ae%x1f%at',
+    `--max-count=${maxCommits}`, '--format=%x01%H%x1f%an%x1f%ae%x1f%at',
   ];
   const child = spawn('git', args, { stdio: ['ignore', 'pipe', 'inherit'] });
   const rl = createInterface({ input: child.stdout, crlfDelay: Infinity });
@@ -47,8 +47,8 @@ export async function parseLog(dir, { maxCommits = 30000, onProgress } = {}) {
   for await (const line of rl) {
     if (line.charCodeAt(0) === 1) {
       // commit header line
-      const [name, email, at] = line.slice(1).split('\x1f');
-      cur = { t: Number(at), a: indexOf(authorIdx, authors, email.toLowerCase(), name), f: [] };
+      const [sha, name, email, at] = line.slice(1).split('\x1f');
+      cur = { sha, t: Number(at), a: indexOf(authorIdx, authors, email.toLowerCase(), name), f: [] };
       commits.push(cur);
       if (commits.length % 500 === 0) onProgress?.(commits.length);
     } else if (line && cur) {
