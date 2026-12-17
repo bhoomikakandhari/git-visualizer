@@ -3,6 +3,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
+if [[ "${1:-}" == "--upstream-main" ]]; then
+  root=$(mktemp -d "${TMPDIR:-/tmp}/gitviz-main.XXXXXX")
+  git clone --depth 1 --branch main https://github.com/bhoomikakandhari/git-visualizer.git "$root"
+  cd "$root"
+  printf '%s\n' "Running original upstream main from $root" \
+    'The upstream API uses its default network binding. Run this comparison only on a trusted network.'
+  shift
+fi
 export PATH="$HOME/.docker/bin:/Applications/Docker.app/Contents/Resources/bin:$PATH"
 command -v docker >/dev/null || { echo 'Docker CLI not found. Install and open Docker Desktop.' >&2; exit 1; }
 docker info --format '{{.ServerVersion}}' >/dev/null || { echo 'Docker Desktop is not reachable from this terminal.' >&2; exit 1; }
@@ -46,4 +54,4 @@ for ((attempt=1; attempt<=30; attempt++)); do
   sleep 1
 done
 cd client
-npm run dev -- --host 127.0.0.1 --port 5175 --strictPort --open /
+NODE_OPTIONS="${NODE_OPTIONS:-} --dns-result-order=ipv4first" npm run dev -- --host 127.0.0.1 --port 5175 --strictPort --open /

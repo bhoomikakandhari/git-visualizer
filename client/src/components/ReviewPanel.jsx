@@ -1,168 +1,133 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { fmtDate } from '../lib.js';
-import { countFileChangesThroughFrame, findChangeNeighbors, getFileActivity, getReviewHotspots } from '../replay-review.js';
-import FilePanel from './FilePanel.jsx';
-import Heatmap from './Heatmap.jsx';
+import { countFileChangesThroughFrame, findChangeNeighbors, getFileActivity, isGeneratedPath } from '../replay-review.js';
 import RepositoryOwner from './RepositoryOwner.jsx';
 import FileSnapshot from './FileSnapshot.jsx';
+import ReplayIcon from './ReplayIcon.jsx';
+import Contributions from './Contributions.jsx';
+import { availableFiles, fileDate, replayCopy } from './replay-ui.js';
 
-const control = 'rounded-full border border-line px-2.5 py-1.5 text-sm hover:border-ember disabled:cursor-not-allowed disabled:opacity-50';
-
-function ChangeNavigator({ data, fileIdx, indices, idx, onJump }) {
-  const { first, previous, next, last, total } = findChangeNeighbors(indices, idx);
+function ChangeNavigator({ data, fileIdx, indices, idx, onJump, locale }) {
+  const t = replayCopy(locale);
+  const { first, previous, next, last } = findChangeNeighbors(indices, idx);
   const [requestedPage, setPage] = useState(0);
   const pageSize = 10;
   const count = countFileChangesThroughFrame(indices, idx);
   const lastPage = Math.max(0, Math.ceil(count / pageSize) - 1);
   const page = Math.min(lastPage, requestedPage);
   const activity = getFileActivity(data, fileIdx, indices, idx, pageSize, page * pageSize);
-  const moves = [['First', first], ['Previous', previous], ['Next', next], ['Latest', last]];
-
-  if (!total) return <p className="text-sm text-mute">No changes to this file in the loaded history.</p>;
+  const moves = [[t.first, first], [t.previous, previous], [t.next, next], [t.latest, last]];
 
   return (
-    <section className="space-y-3 border-t border-line pt-3" aria-label="File changes">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-medium">Jump to a change</h3>
-        <span className="text-xs text-mute">{total} {total === 1 ? 'commit' : 'commits'} touch this file</span>
-      </div>
-      <div role="group" aria-label="Jump to a file change" className="review-jump-controls">
+    <section className="space-y-3" aria-label={t.changes}>
+      <h3 className="text-sm font-semibold">{t.changes}</h3>
+      <div role="group" aria-label={t.changes} className="review-jump-controls">
         {moves.map(([label, target]) => (
-          <button
-            key={label}
-            type="button"
-            disabled={target === null || target === idx}
-            onClick={() => onJump(target)}
-            className="review-jump"
-          >
-            {label}
-          </button>
+          <button key={label} type="button" disabled={target === null || target === idx}
+            onClick={() => onJump(target)} className="replay-button review-jump">{label}</button>
         ))}
       </div>
-      <div>
-        <p className="mb-1 text-xs font-medium text-mute">Changes through this frame</p>
-        {activity.length ? (
-          <ol className="space-y-1">
-            {activity.map(({ index, t, author, added, deleted }) => (
-              <li key={index}>
-                <button
-                  type="button"
-                  onClick={() => onJump(index)}
-                  aria-current={index === idx ? 'step' : undefined}
-                  className="w-full rounded-full px-2 py-1.5 text-left text-xs hover:bg-line"
-                >
-                  <span className="flex flex-wrap justify-between gap-1">
-                    <span>#{index + 1} · {fmtDate(t)}</span>
-                    <span className="tabular-nums">+{added} / −{deleted}</span>
-                  </span>
-                  <span className="block break-words text-mute">{author}</span>
-                </button>
-              </li>
-            ))}
-          </ol>
-        ) : (
-          <p className="text-xs text-mute">This file hasn’t changed yet at the current frame.</p>
-        )}
-        {lastPage > 0 && (
-          <div className="mt-2 flex flex-wrap gap-2" aria-label="File history pages">
-            <button type="button" className={control} disabled={page === 0} onClick={() => setPage(page - 1)}>Newer</button>
-            <button type="button" className={control} disabled={page === lastPage} onClick={() => setPage(page + 1)}>Older</button>
-            <span className="self-center text-xs text-mute">Page {page + 1} of {lastPage + 1}</span>
-          </div>
-        )}
-      </div>
+      {activity.length ? (
+        <ol className="space-y-1">
+          {activity.map(({ index, t: time, author, added, deleted }) => (
+            <li key={index}>
+              <button type="button" onClick={() => onJump(index)}
+                aria-current={index === idx ? 'step' : undefined} className="replay-file-row">
+                <span><strong>#{index + 1}</strong> · {fileDate(time, locale)}<small>{author}</small></span>
+                <span className="shrink-0 tabular-nums">+{added} / −{deleted}</span>
+              </button>
+            </li>
+          ))}
+        </ol>
+      ) : <p className="text-xs text-mute">{t.noChanges}</p>}
+      {lastPage > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className="replay-button" disabled={page === 0} onClick={() => setPage(page - 1)}>{t.previousPage}</button>
+          <button type="button" className="replay-button" disabled={page === lastPage} onClick={() => setPage(page + 1)}>{t.nextPage}</button>
+          <span className="text-xs text-mute">{page + 1} / {lastPage + 1}</span>
+        </div>
+      )}
     </section>
   );
 }
 
-export default function ReviewPanel({ id, open, owner, repo, playing, data, idx, selected, changeIndex, onSelect, onJump }) {
+const filePageSize = 75;
+export default function ReviewPanel({ owner, repo, playing, data, idx, selected, changeIndex, view, autoFrame, onSelect, onJump, onView, onBack, locale }) {
   const [query, setQuery] = useState('');
   const [excludeGenerated, setExcludeGenerated] = useState(false);
+  const [limit, setLimit] = useState(filePageSize);
+  const headingId = useId();
   const searchId = useId();
-  const heading = useRef(null);
-  const previousSelection = useRef(selected);
-  const hotspots = useMemo(
-    () => getReviewHotspots(data.files, { query, excludeGenerated }),
-    [data.files, query, excludeGenerated]
-  );
-
-  useEffect(() => {
-    if (open && previousSelection.current !== selected) heading.current?.focus();
-    previousSelection.current = selected;
-  }, [open, selected]);
-
+  const currentHeading = useRef(null);
+  useEffect(() => { currentHeading.current?.focus({ preventScroll: true }); }, [view]);
+  const t = replayCopy(locale);
+  const inventory = useMemo(() => data.files.map((file, i) => ({
+    ...file, i, changed: changeIndex[i]?.[0] ?? Infinity,
+  })).sort((a, b) => a.path.localeCompare(b.path, 'en', { numeric: true })), [data.files, changeIndex]);
+  const matches = useMemo(() => view === 'files' ? availableFiles(inventory, idx, query, excludeGenerated, isGeneratedPath) : [],
+    [inventory, idx, query, excludeGenerated, view]);
+  const readme = inventory.find(({ path }) => /^readme(?:\.[\w.-]+)?$/i.test(path));
+  const file = data.files[selected];
+  const section = view === 'source' ? t.fileContent : t[view];
+  const menu = ['files', 'contributions', 'guide'];
   return (
-    <aside
-      id={id}
-      hidden={!open}
-      aria-labelledby={id + '-heading'}
-      className="max-h-[36vh] min-w-0 overflow-y-auto border-t border-line bg-panel p-4 lg:max-h-none lg:border-l lg:border-t-0"
-    >
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 id={id + '-heading'} ref={heading} tabIndex={-1} className="text-base font-semibold">
-          {selected == null ? 'Repository review' : 'File review'}
-        </h2>
-        {selected != null && (
-          <button type="button" onClick={() => onSelect(null)} className={control}>Back to files</button>
-        )}
+    <aside className="replay-sidebar" aria-labelledby={headingId}>
+      <div className="replay-sidebar-title">
+        <ReplayIcon type="github" className="size-5 shrink-0" />
+        <h2 id={headingId}>{t.preview}</h2>
       </div>
-      <RepositoryOwner owner={owner} />
-      {selected != null ? (
-        <div className="space-y-4">
-          <p className="break-all text-sm text-bone">{data.files[selected].path}</p>
-          <ChangeNavigator key={selected} data={data} fileIdx={selected} indices={changeIndex[selected]} idx={idx} onJump={onJump} />
-          {playing ? (
-            <p className="text-xs text-mute">Pause the replay to preview file content.</p>
-          ) : (
-            <FileSnapshot key={selected + ':' + idx} owner={owner} repo={repo} sha={data.commits[idx].sha} path={data.files[selected].path} />
-          )}
-          <FilePanel data={data} fileIdx={selected} idx={idx} onSelect={onSelect} />
-        </div>
+      <RepositoryOwner owner={owner} locale={locale} />
+      {view === 'menu' ? (
+        <nav aria-label={t.preview} className="replay-menu">
+          {menu.map((tab) => (
+            <button className="replay-button replay-menu-button" key={tab} type="button" onClick={() => onView(tab)}>
+              <ReplayIcon type={tab} /><span>{t[tab]}</span><span aria-hidden="true" className="replay-menu-arrow">›</span>
+            </button>
+          ))}
+        </nav>
       ) : (
-        <>
-          <label htmlFor={searchId} className="text-sm font-medium">Find a file</label>
-          <input
-            id={searchId}
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="e.g. src/components"
-            className="mt-1 w-full rounded-full border border-line bg-transparent px-3 py-2 text-sm"
-          />
-          <label className="mt-2 flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={excludeGenerated}
-              onChange={(event) => setExcludeGenerated(event.target.checked)}
-              className="size-4 accent-ember"
-            />
-            Hide common build outputs and lockfiles
-          </label>
-
-          <p role="status" className="mb-2 mt-4 text-xs text-mute">
-            {hotspots.length
-              ? `Showing ${hotspots.length} ${query.trim() ? 'matching files' : excludeGenerated ? 'files ranked by churn' : 'churn hotspots'}`
-              : query.trim() ? 'No matching files.' : excludeGenerated ? 'No changed files remain after filtering.' : 'No churn hotspots in this history.'}
-          </p>
-          <ol className="space-y-1">
-            {hotspots.map((file) => (
-              <li key={file.i}>
-                <button
-                  type="button"
-                  onClick={() => onSelect(file.i)}
-                  title={file.path}
-                  className="flex w-full items-baseline justify-between gap-2 rounded-full px-2 py-2 text-left text-sm hover:text-ember"
-                >
-                  <span className="min-w-0 truncate">{file.path}</span>
-                  <span className="shrink-0 text-xs tabular-nums text-mute">{file.commits} commits</span>
-                </button>
-              </li>
-            ))}
-          </ol>
-          <div className="mt-6">
-            <Heatmap commits={data.commits} idx={idx} />
+        <div className="replay-sidebar-view" key={view}>
+          <div className="replay-view-header">
+            <button className="replay-button replay-back" type="button" onClick={onBack}><ReplayIcon type="back" />{t.back}</button>
+            <h3 ref={currentHeading} tabIndex={-1}>{section}</h3>
+            <button className="replay-button replay-icon-button" type="button" aria-label={t.close} title={t.close}
+              onClick={() => onView('menu')}><ReplayIcon type="close" /></button>
           </div>
-        </>
+          {view === 'files' && <>
+            <label htmlFor={searchId} className="text-sm font-medium">{t.find}</label>
+            <input id={searchId} type="search" value={query} placeholder={t.find} className="replay-file-search"
+              onChange={(e) => { setQuery(e.target.value); setLimit(filePageSize); }} />
+            <label className="my-3 flex items-center gap-2 text-xs">
+              <input type="checkbox" checked={excludeGenerated}
+                onChange={(e) => { setExcludeGenerated(e.target.checked); setLimit(filePageSize); }} />
+              {t.filter}
+            </label>
+            {!matches.length ? <p className="text-sm text-mute">{t.noFiles}</p> : (
+              <ol className="replay-file-list">{matches.slice(0, limit).map(({ i, path }) => (
+                <li key={i}><button className="replay-file-row" type="button" title={path} onClick={() => onSelect(i)}>
+                  <ReplayIcon type="files" /><span>{path}</span>
+                </button></li>
+              ))}</ol>
+            )}
+            {matches.length > limit && <button className="replay-button mt-2" type="button"
+              onClick={() => setLimit(limit + filePageSize)}>{t.moreFiles}</button>}
+          </>}
+          {view === 'contributions' && <Contributions commits={data.commits} authors={data.authors} onSelectFrame={onJump} locale={locale} />}
+          {view === 'guide' && <div className="space-y-4 text-sm leading-relaxed">
+            <p>{t.guideIntro}</p>
+            {readme && <button className="replay-button" type="button" onClick={() => onSelect(readme.i)}>{t.readme}</button>}
+          </div>}
+          {view === 'source' && file && (
+            <div className="space-y-5">
+              <p className="replay-path">{file.path}</p>
+              {playing ? <p className="text-xs text-mute">{t.sourcePaused}</p> : (
+                <FileSnapshot key={selected + ':' + idx} owner={owner} repo={repo} sha={data.commits[idx].sha}
+                  path={file.path} auto={autoFrame === idx} locale={locale} />
+              )}
+              <ChangeNavigator key={selected} data={data} fileIdx={selected} indices={changeIndex[selected]}
+                idx={idx} onJump={onJump} locale={locale} />
+            </div>
+          )}
+        </div>
       )}
     </aside>
   );

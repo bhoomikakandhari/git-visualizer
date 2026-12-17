@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
+import { replayCopy } from './replay-ui.js';
 import { fetchGitHubOwner, githubOwnerLink } from '../github-owner.js';
 
-export default function RepositoryOwner({ owner }) {
+export default function RepositoryOwner({ owner, locale = 'en' }) {
   const link = githubOwnerLink(owner);
-  return link ? <OwnerCard key={owner} owner={owner} link={link} /> : null;
+  return link ? <OwnerCard key={owner} owner={owner} link={link} locale={locale} /> : null;
 }
 
-function OwnerCard({ owner, link }) {
+function OwnerCard({ owner, link, locale }) {
+  const copy = replayCopy(locale);
   const [result, setResult] = useState(null);
   const [failedImage, setFailedImage] = useState(false);
 
@@ -29,7 +31,7 @@ function OwnerCard({ owner, link }) {
 
   const profile = result?.profile;
   return (
-    <section aria-label="Repository owner" className="mb-4 border-b border-line pb-3">
+    <section aria-label={copy.owner} className="replay-owner">
       <div className="flex min-w-0 items-center gap-3">
         {profile?.avatar && !failedImage ? (
           <img
@@ -48,10 +50,10 @@ function OwnerCard({ owner, link }) {
           </span>
         )}
         <div className="min-w-0">
-          <p className="text-xs text-mute">Repository owner{profile?.type === 'Organization' ? ' · Organization' : ''}</p>
+          <p className="text-xs text-mute">{copy.owner}{profile?.type === 'Organization' ? ' · ' + copy.org : ''}</p>
           <p className="break-words font-medium">{profile?.name ?? owner}</p>
           <a href={link} target="_blank" rel="noopener noreferrer" className="break-all text-xs text-ember underline underline-offset-2">
-            @{profile?.login ?? owner} on GitHub <span aria-hidden="true">↗</span>
+            @{profile?.login ?? owner} <span aria-hidden="true">↗</span>
           </a>
         </div>
       </div>

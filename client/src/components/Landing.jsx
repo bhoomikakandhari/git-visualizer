@@ -1,91 +1,103 @@
-import { useState, useRef, useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { startRepo, watchJob } from '../api.js';
+import clouds from '../assets/cloud-landing.jpeg';
+import './Landing.css';
 
 export default function Landing() {
-  const nav = useNavigate();
+  const navigate = useNavigate();
   const [url, setUrl] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState(null);
+  const [stage, setStage] = useState('');
   const [error, setError] = useState('');
-  const stop = useRef(null);
+  const input = useRef(null);
+  const activeRequest = useRef(null);
+  const stopWatch = useRef(null);
+  const busy = Boolean(stage);
 
-  useEffect(() => () => stop.current?.(), []); // close the stream if the page is left
+  useEffect(() => () => {
+    activeRequest.current = null;
+    stopWatch.current?.();
+  }, []);
 
-  async function go(value) {
+  useEffect(() => {
+    if (error) input.current?.focus();
+  }, [error]);
+
+  async function submitRepo(event) {
+    event.preventDefault();
+    const target = url.trim();
+    if (!target || activeRequest.current) return;
+
+    const request = {};
+    activeRequest.current = request;
+    const isCurrent = () => activeRequest.current === request;
+    const fail = (message) => {
+      if (!isCurrent()) return;
+      activeRequest.current = null;
+      setError(message || 'We could not load that repository. Try again.');
+      setStage('');
+    };
+
     setError('');
-    setBusy(true);
-    setProgress({ stage: 'Checking repository', pct: 2 });
+    setStage('Checking repository…');
     try {
-      const r = await startRepo(value);
-      if (r.ready) return nav(`/r/${r.key}`); // already processed: go straight in
-      stop.current = watchJob(r.jobId, {
-        onProgress: setProgress,
-        onDone: () => nav(`/r/${r.key}`),
-        onError: (m) => {
-          setError(m);
-          setBusy(false);
+      const result = await startRepo(target);
+      if (!isCurrent()) return;
+      const openReplay = () => {
+        if (!isCurrent()) return;
+        activeRequest.current = null;
+        navigate('/r/' + result.key);
+      };
+      if (result.ready) {
+        openReplay();
+        return;
+      }
+      setStage('Waiting for the worker…');
+      stopWatch.current = watchJob(result.jobId, {
+        onProgress: (progress) => {
+          if (isCurrent() && typeof progress?.stage === 'string' && progress.stage.trim()) {
+            setStage(progress.stage.trim());
+          }
         },
+        onDone: openReplay,
+        onError: fail,
       });
-    } catch (e) {
-      setError(e.message);
-      setBusy(false);
+    } catch (reason) {
+      fail(reason?.message);
     }
   }
 
   return (
-    <main className="mx-auto flex min-h-full max-w-2xl flex-col justify-center px-6 py-16">
-      <h1 className="text-5xl font-bold leading-tight tracking-tight sm:text-6xl">
-        Watch any repo
-        <br />
-        grow up.
-      </h1>
-      <p className="mt-4 max-w-md text-lg text-mute">
-        Paste any public GitHub repository URL to turn its commit history into a map you can replay.
-      </p>
+    <main className="landing">
+      <img className="landing-art" src={clouds} alt="" aria-hidden="true" fetchPriority="high" />
+      <div className="landing-content">
+        <h1>See a repository come to life.</h1>
+        <p className="landing-intro">Turn any public GitHub repository into a map you can replay, one commit at a time.</p>
 
-      <form
-        className="repo-composer mt-8"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!busy && url.trim()) void go(url.trim());
-        }}
-      >
-        <input
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          disabled={busy}
-          type="text"
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
-          placeholder="https://github.com/owner/repo"
-          aria-label="GitHub repository URL"
-          className="repo-composer-input placeholder:text-mute"
-        />
-        <button
-          type="submit"
-          disabled={busy || !url.trim()}
-          className="repo-composer-submit bg-ember font-medium text-ink disabled:opacity-40"
-        >
-          Visualize
-        </button>
-      </form>
-
-      {busy && progress && (
-        <div className="mt-6" role="status">
-          <div className="h-1.5 overflow-hidden rounded bg-line">
-            <div className="h-full bg-ember transition-all duration-500" style={{ width: `${progress.pct}%` }} />
+        <form className="landing-composer" onSubmit={submitRepo} aria-label="Visualize a GitHub repository">
+          <div className="landing-entry">
+            <input
+              ref={input}
+              value={url}
+              onChange={(event) => setUrl(event.target.value)}
+              disabled={busy}
+              type="text"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              placeholder="Paste a public repository"
+              aria-label="GitHub repository URL"
+            />
+            <div role="status" aria-live="polite" aria-atomic="true" className="landing-progress">
+              {busy && <><span className="landing-spinner" aria-hidden="true" /><span className="landing-stage" key={stage}>{stage}</span></>}
+            </div>
           </div>
-          <p className="mt-2 text-sm text-mute">{progress.stage}</p>
-        </div>
-      )}
-      {error && (
-        <p role="alert" className="mt-4 text-sm text-red-300">
-          {error}
-        </p>
-      )}
-
+          <button type="submit" disabled={busy || !url.trim()}>
+            {busy ? 'Working…' : 'Visualize'}
+          </button>
+        </form>
+        {error && <p role="alert" className="landing-error">{error}</p>}
+      </div>
     </main>
   );
 }
