@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { getRepo } from '../api.js';
 import { fmtDate } from '../lib.js';
 import { useReplay } from './useReplay.js';
+import { buildChangeIndex } from '../replay-review.js';
 import Graph from './Graph.jsx';
-import Heatmap from './Heatmap.jsx';
-import FilePanel from './FilePanel.jsx';
+import ReviewPanel from './ReviewPanel.jsx';
 
 export default function Viewer() {
   const { owner, name } = useParams();
@@ -37,12 +37,20 @@ function Loaded({ data, owner, name }) {
   const n = data.commits.length;
   const replay = useReplay(data);
   const [params] = useSearchParams();
-  const startAt = Math.min(n - 1, Math.max(0, Number(params.get('i')) || n - 1));
+  const frameParam = params.get('i');
+  const sharedFrame = Number(frameParam);
+  const startAt = frameParam?.trim() && Number.isSafeInteger(sharedFrame)
+    ? Math.min(n - 1, Math.max(0, sharedFrame))
+    : n - 1;
 
   const [pos, setPos] = useState(startAt); // opens at the shared moment, or the latest commit
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [selected, setSelected] = useState(null);
+  const [reviewOpen, setReviewOpen] = useState(true);
+  const [jumpMessage, setJumpMessage] = useState('');
+  const reviewId = useId();
+  const changeIndex = useMemo(() => buildChangeIndex(data.commits, data.files.length), [data]);
   const exportRef = useRef(null);
   const [colorMode, setColorMode] = useState('lang');
   const [copied, setCopied] = useState(false);
@@ -64,15 +72,20 @@ function Loaded({ data, owner, name }) {
     return () => clearInterval(id);
   }, [playing, speed, n]);
 
-  const hotspots = useMemo(
-    () =>
-      data.files
-        .map((f, i) => ({ ...f, i }))
-        .filter((f) => f.hot)
-        .sort((a, b) => b.churn - a.churn)
-        .slice(0, 10),
-    [data]
-  );
+  const selectGraphFile = useCallback((fileIndex) => {
+    setSelected(fileIndex);
+    if (fileIndex !== null) setReviewOpen(true);
+  }, []);
+
+  const seek = (frame) => {
+    setPlaying(false);
+    setPos(frame);
+  };
+
+  const jumpToChange = (frame) => {
+    seek(frame);
+    setJumpMessage(`Paused at commit ${frame + 1} of ${n}, ${fmtDate(data.commits[frame].t)}.`);
+  };
 
   const togglePlay = () => {
     if (!playing && idx >= n - 1) setPos(0); // replay from the start
@@ -91,11 +104,20 @@ function Loaded({ data, owner, name }) {
     <div className="flex h-full flex-col">
       <header className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-line px-4 py-2">
         <Link to="/" className="text-mute hover:text-bone">Git-Visualizer</Link>
-        <h1 className="font-medium">{owner}/{name}</h1>
+        <h1 className="min-w-0 break-all font-medium">{owner}/{name}</h1>
         <span className="text-sm text-mute">
           {n.toLocaleString()} commits, {data.files.length.toLocaleString()} files, {data.authors.length} contributors
         </span>
-        <div className="ml-auto flex gap-2 text-sm">
+        <div className="ml-auto flex flex-wrap gap-2 text-sm">
+          <button
+            type="button"
+            aria-expanded={reviewOpen}
+            aria-controls={reviewId}
+            onClick={() => setReviewOpen(!reviewOpen)}
+            className="rounded border border-line px-3 py-1 hover:border-ember"
+          >
+            {reviewOpen ? 'Hide review' : 'Show review'}
+          </button>
           <button
             onClick={() => setColorMode(colorMode === 'lang' ? 'cluster' : 'lang')}
             className="rounded border border-line px-3 py-1 hover:border-ember"
@@ -114,14 +136,16 @@ function Loaded({ data, owner, name }) {
         </div>
       </header>
 
-      <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-1">
-        <div className="relative min-h-[300px]">
+      <div className={`grid min-h-0 flex-1 ${reviewOpen
+        ? 'grid-rows-[minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-1'
+        : 'grid-rows-[minmax(0,1fr)]'}`}>
+        <div className="relative min-h-0">
           <Graph
             data={data}
             replay={replay}
             idx={idx}
             selected={selected}
-            onSelect={setSelected}
+            onSelect={selectGraphFile}
             colorMode={colorMode}
             exportRef={exportRef}
           />
@@ -130,36 +154,17 @@ function Loaded({ data, owner, name }) {
           </div>
         </div>
 
-        <aside className="max-h-[40vh] overflow-y-auto border-t border-line bg-panel p-4 lg:max-h-none lg:border-l lg:border-t-0">
-          {selected != null ? (
-            <>
-              <button onClick={() => setSelected(null)} className="mb-3 text-sm text-mute hover:text-bone">
-                Back to hotspots
-              </button>
-              <FilePanel data={data} fileIdx={selected} idx={idx} onSelect={setSelected} />
-            </>
-          ) : (
-            <>
-              <p className="mb-2 text-sm text-mute">Hotspots: the most-changed files, where bugs tend to live</p>
-              <ol className="space-y-1">
-                {hotspots.map((f) => (
-                  <li key={f.i}>
-                    <button
-                      onClick={() => setSelected(f.i)}
-                      className="flex w-full justify-between gap-2 text-left text-sm hover:text-ember"
-                    >
-                      <span className="truncate">{f.path}</span>
-                      <span className="text-mute">{f.commits}</span>
-                    </button>
-                  </li>
-                ))}
-              </ol>
-              <div className="mt-6">
-                <Heatmap commits={data.commits} idx={idx} />
-              </div>
-            </>
-          )}
-        </aside>
+        <ReviewPanel
+          id={reviewId}
+          open={reviewOpen}
+          owner={owner}
+          data={data}
+          idx={idx}
+          selected={selected}
+          changeIndex={changeIndex}
+          onSelect={setSelected}
+          onJump={jumpToChange}
+        />
       </div>
 
       <footer className="flex items-center gap-3 border-t border-line bg-panel px-4 py-3">
@@ -172,11 +177,9 @@ function Loaded({ data, owner, name }) {
           max={n - 1}
           value={idx}
           aria-label="Timeline"
-          onChange={(e) => {
-            setPlaying(false);
-            setPos(Number(e.target.value));
-          }}
-          className="flex-1 accent-[#ffb347]"
+          aria-valuetext={`Commit ${idx + 1} of ${n}`}
+          onChange={(e) => seek(Number(e.target.value))}
+          className="min-w-0 flex-1 accent-[#ffb347]"
         />
         <select
           value={speed}
@@ -189,6 +192,7 @@ function Loaded({ data, owner, name }) {
           ))}
         </select>
       </footer>
+      <p role="status" className="sr-only">{jumpMessage}</p>
     </div>
   );
 }
