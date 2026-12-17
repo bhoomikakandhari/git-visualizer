@@ -1,0 +1,27 @@
+{
+  "name": "git-visualizer-server",
+  "type": "module",
+  "scripts": {
+    "dev": "node --env-file=.env --watch src/index.js",
+    "worker": "node --env-file=.env --watch src/worker/index.js",
+    "parse": "node src/worker/cli.js",
+    "test": "node --test",
+    "lint": "eslint src test",
+    "meta": "node --env-file=.env src/meta-cli.js",
+    "dbtest": "node --env-file=.env src/db-test.js",
+    "queuetest": "node --env-file=.env src/queue-test.js"
+  },
+  "dependencies": {
+    "bullmq": "^5.0.0",
+    "cors": "^2.8.5",
+    "express": "^4.19.2",
+    "express-rate-limit": "^8.7.6",
+    "ioredis": "^5.4.1",
+    "mongoose": "^8.4.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0"
+  }
+}

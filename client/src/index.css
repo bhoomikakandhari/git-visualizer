@@ -1,0 +1,15 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --color-ink: #0e1220;
+  --color-panel: #151a2c;
+  --color-line: #262d47;
+  --color-bone: #e9e5da;
+  --color-mute: #8d93ad;
+  --color-ember: #ffb347;
+}
+
+html, body, #root { height: 100%; }
+body { background: var(--color-ink); color: var(--color-bone); font-family: var(--font-sans); }
+:focus-visible { outline: 2px solid var(--color-ember); outline-offset: 2px; }
