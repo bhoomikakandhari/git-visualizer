@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { getRepo } from '../api.js';
 import { fmtDate } from '../lib.js';
 import { useReplay } from './useReplay.js';
-import Graph from './graph.jsx';
+import Graph from './Graph.jsx';
 import Heatmap from './Heatmap.jsx';
 import FilePanel from './FilePanel.jsx';
 
