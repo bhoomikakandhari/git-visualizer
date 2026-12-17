@@ -29,7 +29,7 @@ function OwnerCard({ owner, link }) {
 
   const profile = result?.profile;
   return (
-    <section aria-label="Repository owner" className="mb-4 rounded-lg border border-line bg-ink p-3">
+    <section aria-label="Repository owner" className="mb-4 border-b border-line pb-3">
       <div className="flex min-w-0 items-center gap-3">
         {profile?.avatar && !failedImage ? (
           <img

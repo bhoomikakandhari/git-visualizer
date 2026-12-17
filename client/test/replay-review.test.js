@@ -31,6 +31,8 @@ test('shows only changes at and before the replay frame with author and counts',
   assert.deepEqual(getFileActivity(data, 0, indices, 1), [earlier]);
   assert.deepEqual(getFileActivity(data, 0, indices, 2), [latest,earlier]);
   assert.deepEqual(getFileActivity(data, 0, indices, 2, 1), [latest]);
+  assert.deepEqual(getFileActivity(data, 0, indices, 2, 1, 1), [earlier]);
+  assert.deepEqual(getFileActivity(data, 0, indices, 2, 1, 2), []);
 });
 test('keeps original hotspots, then recomputes source rankings when noise is excluded', () => {
   assert.deepEqual(getReviewHotspots(files).map(f => f.i), [1, 2]);

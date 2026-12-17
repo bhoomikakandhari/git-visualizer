@@ -1,33 +1,39 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { fmtDate } from '../lib.js';
-import { findChangeNeighbors, getFileActivity, getReviewHotspots } from '../replay-review.js';
+import { countFileChangesThroughFrame, findChangeNeighbors, getFileActivity, getReviewHotspots } from '../replay-review.js';
 import FilePanel from './FilePanel.jsx';
 import Heatmap from './Heatmap.jsx';
 import RepositoryOwner from './RepositoryOwner.jsx';
+import FileSnapshot from './FileSnapshot.jsx';
 
-const control = 'rounded border border-line px-2.5 py-1.5 text-sm hover:border-ember disabled:cursor-not-allowed disabled:opacity-50';
+const control = 'rounded-full border border-line px-2.5 py-1.5 text-sm hover:border-ember disabled:cursor-not-allowed disabled:opacity-50';
 
 function ChangeNavigator({ data, fileIdx, indices, idx, onJump }) {
   const { first, previous, next, last, total } = findChangeNeighbors(indices, idx);
-  const activity = getFileActivity(data, fileIdx, indices, idx);
+  const [requestedPage, setPage] = useState(0);
+  const pageSize = 10;
+  const count = countFileChangesThroughFrame(indices, idx);
+  const lastPage = Math.max(0, Math.ceil(count / pageSize) - 1);
+  const page = Math.min(lastPage, requestedPage);
+  const activity = getFileActivity(data, fileIdx, indices, idx, pageSize, page * pageSize);
   const moves = [['First', first], ['Previous', previous], ['Next', next], ['Latest', last]];
 
   if (!total) return <p className="text-sm text-mute">No changes to this file in the loaded history.</p>;
 
   return (
-    <section className="space-y-3 rounded-lg border border-line bg-ink/45 p-3" aria-label="File changes">
+    <section className="space-y-3 border-t border-line pt-3" aria-label="File changes">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-medium">Jump to a change</h3>
         <span className="text-xs text-mute">{total} {total === 1 ? 'commit' : 'commits'} touch this file</span>
       </div>
-      <div role="group" aria-label="Jump to a file change" className="grid grid-cols-2 gap-2">
+      <div role="group" aria-label="Jump to a file change" className="review-jump-controls">
         {moves.map(([label, target]) => (
           <button
             key={label}
             type="button"
             disabled={target === null || target === idx}
             onClick={() => onJump(target)}
-            className={control}
+            className="review-jump"
           >
             {label}
           </button>
@@ -43,7 +49,7 @@ function ChangeNavigator({ data, fileIdx, indices, idx, onJump }) {
                   type="button"
                   onClick={() => onJump(index)}
                   aria-current={index === idx ? 'step' : undefined}
-                  className="w-full rounded px-2 py-1.5 text-left text-xs hover:bg-line"
+                  className="w-full rounded-full px-2 py-1.5 text-left text-xs hover:bg-line"
                 >
                   <span className="flex flex-wrap justify-between gap-1">
                     <span>#{index + 1} · {fmtDate(t)}</span>
@@ -57,12 +63,19 @@ function ChangeNavigator({ data, fileIdx, indices, idx, onJump }) {
         ) : (
           <p className="text-xs text-mute">This file hasn’t changed yet at the current frame.</p>
         )}
+        {lastPage > 0 && (
+          <div className="mt-2 flex flex-wrap gap-2" aria-label="File history pages">
+            <button type="button" className={control} disabled={page === 0} onClick={() => setPage(page - 1)}>Newer</button>
+            <button type="button" className={control} disabled={page === lastPage} onClick={() => setPage(page + 1)}>Older</button>
+            <span className="self-center text-xs text-mute">Page {page + 1} of {lastPage + 1}</span>
+          </div>
+        )}
       </div>
     </section>
   );
 }
 
-export default function ReviewPanel({ id, open, owner, data, idx, selected, changeIndex, onSelect, onJump }) {
+export default function ReviewPanel({ id, open, owner, repo, playing, data, idx, selected, changeIndex, onSelect, onJump }) {
   const [query, setQuery] = useState('');
   const [excludeGenerated, setExcludeGenerated] = useState(false);
   const searchId = useId();
@@ -97,7 +110,12 @@ export default function ReviewPanel({ id, open, owner, data, idx, selected, chan
       {selected != null ? (
         <div className="space-y-4">
           <p className="break-all text-sm text-bone">{data.files[selected].path}</p>
-          <ChangeNavigator data={data} fileIdx={selected} indices={changeIndex[selected]} idx={idx} onJump={onJump} />
+          <ChangeNavigator key={selected} data={data} fileIdx={selected} indices={changeIndex[selected]} idx={idx} onJump={onJump} />
+          {playing ? (
+            <p className="text-xs text-mute">Pause the replay to preview file content.</p>
+          ) : (
+            <FileSnapshot key={selected + ':' + idx} owner={owner} repo={repo} sha={data.commits[idx].sha} path={data.files[selected].path} />
+          )}
           <FilePanel data={data} fileIdx={selected} idx={idx} onSelect={onSelect} />
         </div>
       ) : (
@@ -109,7 +127,7 @@ export default function ReviewPanel({ id, open, owner, data, idx, selected, chan
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="e.g. src/components"
-            className="mt-1 w-full rounded border border-line bg-ink px-3 py-2 text-sm"
+            className="mt-1 w-full rounded-full border border-line bg-transparent px-3 py-2 text-sm"
           />
           <label className="mt-2 flex items-center gap-2 text-sm">
             <input
@@ -133,7 +151,7 @@ export default function ReviewPanel({ id, open, owner, data, idx, selected, chan
                   type="button"
                   onClick={() => onSelect(file.i)}
                   title={file.path}
-                  className="flex w-full items-baseline justify-between gap-2 rounded bg-ink/45 px-2 py-2 text-left text-sm hover:text-ember"
+                  className="flex w-full items-baseline justify-between gap-2 rounded-full px-2 py-2 text-left text-sm hover:text-ember"
                 >
                   <span className="min-w-0 truncate">{file.path}</span>
                   <span className="shrink-0 text-xs tabular-nums text-mute">{file.commits} commits</span>

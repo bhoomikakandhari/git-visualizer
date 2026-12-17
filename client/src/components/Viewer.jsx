@@ -6,6 +6,8 @@ import { useReplay } from './useReplay.js';
 import { buildChangeIndex } from '../replay-review.js';
 import Graph from './Graph.jsx';
 import ReviewPanel from './ReviewPanel.jsx';
+import CommitContributor from './CommitContributor.jsx';
+import { validCommit } from '../github-replay.js';
 
 export default function Viewer() {
   const { owner, name } = useParams();
@@ -30,7 +32,7 @@ export default function Viewer() {
   if (!data.commits.length) {
     return <main className="flex h-full items-center justify-center text-mute">No commits found.</main>;
   }
-  return <Loaded data={data} owner={owner} name={name} />;
+  return <Loaded key={owner + '/' + name} data={data} owner={owner} name={name} />;
 }
 
 function Loaded({ data, owner, name }) {
@@ -55,6 +57,15 @@ function Loaded({ data, owner, name }) {
   const [colorMode, setColorMode] = useState('lang');
   const [copied, setCopied] = useState(false);
   const idx = Math.floor(pos);
+  const frame = data.commits[idx];
+  const avatarBudget = useRef(new Map());
+  const firstCommitByAuthor = useMemo(() => {
+    const map = new Map();
+    for (const commit of data.commits) {
+      if (validCommit(commit.sha) && !map.has(commit.a)) map.set(commit.a, commit.sha);
+    }
+    return map;
+  }, [data.commits]);
 
   // playback: about 30 seconds from start to end at 1x
   useEffect(() => {
@@ -114,23 +125,23 @@ function Loaded({ data, owner, name }) {
             aria-expanded={reviewOpen}
             aria-controls={reviewId}
             onClick={() => setReviewOpen(!reviewOpen)}
-            className="rounded border border-line px-3 py-1 hover:border-ember"
+            className="rounded-full border border-line px-3 py-1.5 hover:border-ember"
           >
             {reviewOpen ? 'Hide review' : 'Show review'}
           </button>
           <button
             onClick={() => setColorMode(colorMode === 'lang' ? 'cluster' : 'lang')}
-            className="rounded border border-line px-3 py-1 hover:border-ember"
+            className="rounded-full border border-line px-3 py-1.5 hover:border-ember"
           >
             Color by {colorMode === 'lang' ? 'co-change cluster' : 'language'}
           </button>
           <button
             onClick={() => exportRef.current?.(`${owner}-${name}.png`)}
-            className="rounded border border-line px-3 py-1 hover:border-ember"
+            className="rounded-full border border-line px-3 py-1.5 hover:border-ember"
           >
             Download image
           </button>
-          <button onClick={share} className="rounded bg-ember px-3 py-1 text-ink">
+          <button onClick={share} className="rounded-full bg-ember px-3 py-1.5 text-ink">
             {copied ? 'Link copied' : 'Copy share link'}
           </button>
         </div>
@@ -149,8 +160,16 @@ function Loaded({ data, owner, name }) {
             colorMode={colorMode}
             exportRef={exportRef}
           />
-          <div className="pointer-events-none absolute left-4 top-3 text-3xl font-bold">
-            {fmtDate(data.commits[idx].t)}
+          <div className="absolute left-4 top-3 max-w-[70%] space-y-1">
+            <p className="pointer-events-none text-lg font-semibold sm:text-2xl">{fmtDate(frame.t)}</p>
+            <CommitContributor
+              key={frame.a}
+              owner={owner}
+              repo={name}
+              sha={firstCommitByAuthor.get(frame.a)}
+              name={data.authors[frame.a] || 'Unknown contributor'}
+              avatarBudget={avatarBudget}
+            />
           </div>
         </div>
 
@@ -158,6 +177,8 @@ function Loaded({ data, owner, name }) {
           id={reviewId}
           open={reviewOpen}
           owner={owner}
+          repo={name}
+          playing={playing}
           data={data}
           idx={idx}
           selected={selected}
@@ -168,7 +189,7 @@ function Loaded({ data, owner, name }) {
       </div>
 
       <footer className="flex items-center gap-3 border-t border-line bg-panel px-4 py-3">
-        <button onClick={togglePlay} className="w-16 rounded bg-ember py-1 font-medium text-ink">
+        <button onClick={togglePlay} className="w-16 rounded-full bg-ember py-1.5 font-medium text-ink">
           {playing ? 'Pause' : 'Play'}
         </button>
         <input
@@ -185,7 +206,7 @@ function Loaded({ data, owner, name }) {
           value={speed}
           onChange={(e) => setSpeed(Number(e.target.value))}
           aria-label="Playback speed"
-          className="rounded border border-line bg-ink px-2 py-1 text-sm"
+          className="rounded-full border border-line bg-ink px-2 py-1 text-sm"
         >
           {[1, 2, 4, 8].map((s) => (
             <option key={s} value={s}>{s}x</option>

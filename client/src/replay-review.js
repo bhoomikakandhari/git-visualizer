@@ -57,8 +57,12 @@ export function getReviewHotspots(files, { excludeGenerated = false, query = '',
     .slice(0, limit);
 }
 
-export function getFileActivity(data, fileIndex, changeIndices, currentIndex, limit = 5) {
-  const end = boundary(changeIndices, currentIndex, true);
+export function countFileChangesThroughFrame(changeIndices, currentIndex) {
+  return boundary(changeIndices, currentIndex, true);
+}
+
+export function getFileActivity(data, fileIndex, changeIndices, currentIndex, limit = 5, offset = 0) {
+  const end = Math.max(0, countFileChangesThroughFrame(changeIndices, currentIndex) - offset);
   return changeIndices.slice(Math.max(0, end - limit), end).reverse().map((index) => {
     const { a, f, t } = data.commits[index];
     let added = 0;

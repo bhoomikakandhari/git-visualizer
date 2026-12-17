@@ -1,8 +1,51 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as d3 from 'd3';
 import { colorFor, clusterColor } from '../lib.js';
 
 const MAX_FILES = 1500;
+const GLYPHS = {
+  file: 'M-.32-.47H.08L.34-.21V.4Q.34.47.27.47H-.27Q-.34.47-.34.4V-.4Q-.34-.47-.27-.47Z',
+  folder: 'M-.48-.31Q-.48-.38-.4-.38H-.12L.02-.23H.4Q.48-.23.48-.15V.31Q.48.39.40.39H-.4Q-.48.39-.48.31Z',
+};
+const GLYPH_DETAILS = {
+  file: 'M.06-.42V-.19H.30 M-.18.02H.18 M-.18.20H.13',
+  folder: 'M-.41-.09H.41',
+};
+const FOLDER_COLOR = '#8d93ad';
+
+function drawGlyph(ctx, paths, x, y, size, color) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(size, size);
+  ctx.fillStyle = 'rgba(0,0,0,.30)';
+  ctx.translate(0, .1);
+  ctx.fill(paths.body);
+  ctx.translate(0, -.1);
+  ctx.fillStyle = color;
+  ctx.fill(paths.body);
+  ctx.strokeStyle = 'rgba(14,18,32,.65)';
+  ctx.lineWidth = .075;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.stroke(paths.detail);
+  ctx.restore();
+}
+
+function GlyphLegend() {
+  return (
+    <ul aria-label="Map legend" className="pointer-events-none absolute bottom-3 left-3 flex gap-3 rounded-full border border-line bg-panel/90 px-3 py-1.5 text-xs text-mute">
+      {Object.entries(GLYPHS).map(([kind, path]) => (
+        <li key={kind} className="flex items-center gap-1.5">
+          <svg aria-hidden="true" viewBox="-.55 -.55 1.1 1.1" className={`size-4 ${kind === 'file' ? 'text-ember' : 'text-mute'}`}>
+            <path d={path} fill="currentColor" />
+            <path d={GLYPH_DETAILS[kind]} fill="none" stroke="var(--color-ink)" strokeWidth=".075" />
+          </svg>
+          {kind === 'file' ? 'File' : 'Folder'}
+        </li>
+      ))}
+    </ul>
+  );
+}
 const parentOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
 
 function buildLayout(data, firstIdx) {
@@ -61,20 +104,28 @@ export default function Graph({ data, replay, idx, selected, onSelect, colorMode
   const wrap = useRef(null);
   const layout = useMemo(() => buildLayout(data, replay.firstIdx), [data, replay.firstIdx]);
   const live = useRef({});
-  live.current = { selected, data, layout, idx, replay, colorMode };
   const tf = useRef(d3.zoomIdentity);
 
-  // lets the page ask this component for a PNG of the canvas
-  if (exportRef) {
-    exportRef.current = (filename) =>
-      canvas.current?.toBlob((blob) => {
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = filename;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-      });
-  }
+  useLayoutEffect(() => {
+    live.current = { selected, data, layout, idx, replay, colorMode };
+  }, [selected, data, layout, idx, replay, colorMode]);
+
+  // Let the page export the live canvas (including the glyphs) as a PNG.
+  useEffect(() => {
+    if (!exportRef) return;
+    const exportPng = (filename) => canvas.current?.toBlob((blob) => {
+      if (!blob) return;
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    });
+    exportRef.current = exportPng;
+    return () => {
+      if (exportRef.current === exportPng) exportRef.current = null;
+    };
+  }, [exportRef]);
 
   useEffect(() => {
     const cv = canvas.current;
@@ -82,6 +133,9 @@ export default function Graph({ data, replay, idx, selected, onSelect, colorMode
     let w = 0;
     let h = 0;
     let raf;
+    const paths = Object.fromEntries(Object.entries(GLYPHS).map(([kind, shape]) => [
+      kind, { body: new Path2D(shape), detail: new Path2D(GLYPH_DETAILS[kind]) },
+    ]));
 
     const fit = () => {
       const dpr = window.devicePixelRatio || 1;
@@ -146,19 +200,18 @@ export default function Graph({ data, replay, idx, selected, onSelect, colorMode
 
       for (const n of layout.nodes) {
         if (!visible(n)) continue;
-        let r = n.r;
-        let color = '#2b3354';
-        if (n.kind === 'file') {
-          const f = data.files[n.file];
-          r = Math.min(12, 2 + Math.sqrt(s.lines[n.file]) * 0.12);
-          color = colorMode === 'cluster' ? clusterColor(f.cluster) : colorFor(f.path);
-        }
-        ctx.fillStyle = color;
-        ctx.beginPath();
-        ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
-        ctx.fill();
+        const file = n.kind === 'file' ? data.files[n.file] : null;
+        const radius = file ? Math.min(12, 2 + Math.sqrt(s.lines[n.file]) * 0.12) : n.r;
+        // Leave shapes recognizable when zoomed out without oversized marks at high zoom.
+        const scale = Math.max(t.k, .001);
+        const size = Math.max(8, Math.min(22, radius * 2.9 * scale)) / scale;
+        const color = file
+          ? (colorMode === 'cluster' ? clusterColor(file.cluster) : colorFor(file.path))
+          : FOLDER_COLOR;
+        drawGlyph(ctx, paths[n.kind === 'file' ? 'file' : 'folder'], n.x, n.y, size, color);
 
-        if (n.kind === 'file') {
+        if (file) {
+          const r = size * .51;
           const age = idx - s.last[n.file];
           if (age >= 0 && age < pulseWindow) {
             ctx.strokeStyle = `rgba(255,255,255,${1 - age / pulseWindow})`;
@@ -167,7 +220,7 @@ export default function Graph({ data, replay, idx, selected, onSelect, colorMode
             ctx.arc(n.x, n.y, r + 2 + (age / pulseWindow) * 4, 0, Math.PI * 2);
             ctx.stroke();
           }
-          if (data.files[n.file].hot) {
+          if (file.hot) {
             ctx.strokeStyle = '#ffb347';
             ctx.lineWidth = 1.2 / t.k;
             ctx.beginPath();
@@ -202,7 +255,7 @@ export default function Graph({ data, replay, idx, selected, onSelect, colorMode
         ctx.fill();
         if (i < 5) {
           ctx.fillStyle = '#e9e5da';
-          ctx.font = `${11 / t.k}px "Bricolage Grotesque", sans-serif`;
+          ctx.font = `${11 / t.k}px "Google Sans", ui-sans-serif, system-ui, sans-serif`;
           ctx.fillText(data.authors[a], x + 8 / t.k, y + 3 / t.k);
         }
       });
@@ -230,8 +283,9 @@ export default function Graph({ data, replay, idx, selected, onSelect, colorMode
   }, [layout, onSelect]);
 
   return (
-    <div ref={wrap} className="h-full w-full">
-      <canvas ref={canvas} className="block" aria-label="Repository file graph" />
+    <div ref={wrap} className="relative h-full w-full">
+      <canvas ref={canvas} className="block" aria-label="Repository map of file and folder changes" />
+      <GlyphLegend />
     </div>
   );
 }

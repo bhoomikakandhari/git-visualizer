@@ -2,8 +2,6 @@ import { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { startRepo, watchJob } from '../api.js';
 
-const DEMOS = ['expressjs/express', 'sindresorhus/got', 'pallets/flask', 'tj/commander.js'];
-
 export default function Landing() {
   const nav = useNavigate();
   const [url, setUrl] = useState('');
@@ -14,7 +12,7 @@ export default function Landing() {
 
   useEffect(() => () => stop.current?.(), []); // close the stream if the page is left
 
-  async function go(value = url) {
+  async function go(value) {
     setError('');
     setBusy(true);
     setProgress({ stage: 'Checking repository', pct: 2 });
@@ -43,27 +41,32 @@ export default function Landing() {
         grow up.
       </h1>
       <p className="mt-4 max-w-md text-lg text-mute">
-        Paste a public GitHub repository. Its commits become a map you can replay, from the first file to today.
+        Paste any public GitHub repository URL to turn its commit history into a map you can replay.
       </p>
 
       <form
-        className="mt-8 flex gap-2"
+        className="repo-composer mt-8"
         onSubmit={(e) => {
           e.preventDefault();
-          go();
+          if (!busy && url.trim()) void go(url.trim());
         }}
       >
         <input
           value={url}
           onChange={(e) => setUrl(e.target.value)}
           disabled={busy}
+          type="text"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
           placeholder="https://github.com/owner/repo"
           aria-label="GitHub repository URL"
-          className="min-w-0 flex-1 rounded-lg border border-line bg-panel px-4 py-3 text-base placeholder:text-mute"
+          className="repo-composer-input placeholder:text-mute"
         />
         <button
+          type="submit"
           disabled={busy || !url.trim()}
-          className="rounded-lg bg-ember px-5 py-3 font-medium text-ink disabled:opacity-40"
+          className="repo-composer-submit bg-ember font-medium text-ink disabled:opacity-40"
         >
           Visualize
         </button>
@@ -83,21 +86,6 @@ export default function Landing() {
         </p>
       )}
 
-      <div className="mt-10">
-        <p className="text-sm text-mute">Or try one of these:</p>
-        <div className="mt-3 flex flex-wrap gap-2">
-          {DEMOS.map((d) => (
-            <button
-              key={d}
-              disabled={busy}
-              onClick={() => go(d)}
-              className="rounded-full border border-line px-3 py-1.5 text-sm hover:border-ember disabled:opacity-40"
-            >
-              {d}
-            </button>
-          ))}
-        </div>
-      </div>
     </main>
   );
 }

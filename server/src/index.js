@@ -118,6 +118,8 @@ app.use((err, _req, res, _next) => {
   res.status(err.status || 500).json({ error: err.message || 'Server error' });
 });
 
-app.listen(config.port, () => console.log(`API listening on http://localhost:${config.port}`));
+app.listen(config.port, config.host, () => {
+  console.log(`API listening on ${config.host || 'all interfaces'}:${config.port}`);
+});
 
 if (process.env.RUN_WORKER === 'true') await import('./worker/index.js');

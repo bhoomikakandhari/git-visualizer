@@ -1,7 +1,7 @@
 import { spawn, execFile } from 'node:child_process';
-import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
 const run = promisify(execFile);
+const FULL_SHA = /^[a-f0-9]{40}$/i;
 
 /** Bare clone: history only, no working files. */
 export async function cloneBare(url, dir) {
@@ -12,20 +12,38 @@ export async function cloneBare(url, dir) {
   });
 }
 
+/** Yield a field at a time without storing git's complete history in memory. */
+async function* fields(stream) {
+  stream.setEncoding('utf8');
+  let pending = '';
+  for await (const chunk of stream) {
+    const parts = (pending + chunk).split('\0');
+    pending = parts.pop();
+    yield* parts;
+  }
+  if (pending) throw new Error('Incomplete record in git log');
+}
+
 /**
- * Reads `git log --numstat` and returns:
- *  authors: [name]
- *  files:   [path]
- *  commits: [{ t: unixTime, a: authorIndex, f: [[fileIndex, added, deleted], ...] }]
- * Commits are sorted oldest to newest.
+ * Returns oldest-to-newest frames {sha, t, a, f}, where f indexes exact paths.
+ * In the worker, headSha pins the analysis to the request snapshot, not a later
+ * branch tip that might have appeared between metadata lookup and cloning.
  */
-export async function parseLog(dir, { maxCommits = 30000, onProgress } = {}) {
+export async function parseLog(dir, { maxCommits = 30000, headSha, onProgress } = {}) {
+  if (headSha !== undefined && (typeof headSha !== 'string' ||
+      headSha.length !== 40 || !FULL_SHA.test(headSha))) {
+    throw new Error('Expected a full GitHub commit SHA for replay');
+  }
   const args = [
-    '--git-dir', dir, 'log', '--no-merges', '--no-renames', '--numstat',
-    `--max-count=${maxCommits}`, '--format=%x01%an%x1f%ae%x1f%at',
+    '--git-dir', dir, 'log', '--no-merges', '--no-renames', '--numstat', '-z',
+    `--max-count=${maxCommits}`, '--format=%x00%H%x00%an%x00%ae%x00%at',
+    headSha?.toLowerCase() ?? 'HEAD', '--',
   ];
   const child = spawn('git', args, { stdio: ['ignore', 'pipe', 'inherit'] });
-  const rl = createInterface({ input: child.stdout, crlfDelay: Infinity });
+  const exited = new Promise((resolve) => {
+    child.once('error', (error) => resolve({ error }));
+    child.once('close', (code, signal) => resolve({ code, signal }));
+  });
 
   const authorIdx = new Map();
   const fileIdx = new Map();
@@ -33,6 +51,7 @@ export async function parseLog(dir, { maxCommits = 30000, onProgress } = {}) {
   const files = [];
   const commits = [];
   let cur = null;
+  let header = null;
 
   const indexOf = (map, arr, key, label) => {
     let i = map.get(key);
@@ -44,21 +63,50 @@ export async function parseLog(dir, { maxCommits = 30000, onProgress } = {}) {
     return i;
   };
 
-  for await (const line of rl) {
-    if (line.charCodeAt(0) === 1) {
-      // commit header line
-      const [name, email, at] = line.slice(1).split('\x1f');
-      cur = { t: Number(at), a: indexOf(authorIdx, authors, email.toLowerCase(), name), f: [] };
-      commits.push(cur);
-      if (commits.length % 500 === 0) onProgress?.(commits.length);
-    } else if (line && cur) {
-      // file line: added <tab> deleted <tab> path
-      const [add, del, ...rest] = line.split('\t');
-      if (add === '-') continue; // binary file
-      cur.f.push([indexOf(fileIdx, files, rest.join('\t')), Number(add), Number(del)]);
+  try {
+    for await (const field of fields(child.stdout)) {
+      if (header !== null) {
+        header.push(field);
+        if (header.length === 4) {
+          const [sha, name, email, at] = header;
+          const time = Number(at);
+          if (sha.length !== 40 || !FULL_SHA.test(sha) ||
+              !/^-?\d+$/.test(at) || !Number.isSafeInteger(time)) {
+            throw new Error('Invalid commit provenance in git log');
+          }
+          cur = { sha: sha.toLowerCase(), t: time, a: indexOf(authorIdx, authors, email.toLowerCase(), name), f: [] };
+          commits.push(cur);
+          header = null;
+          if (commits.length % 500 === 0) onProgress?.(commits.length);
+        }
+        continue;
+      }
+      if (field === '') {
+        header = [];
+        continue;
+      }
+      // Git separates the first numstat from the header with LF, even with -z.
+      const match = /^(?:\n)?(\d+|-)\t(\d+|-)\t([\s\S]+)$/.exec(field);
+      if (!cur || !match) throw new Error('Invalid file record in git log');
+      const [, added, deleted, path] = match;
+      if (added === '-' || deleted === '-') continue; // existing text-only timeline
+      const add = Number(added);
+      const del = Number(deleted);
+      if (!Number.isSafeInteger(add) || !Number.isSafeInteger(del)) {
+        throw new Error('Invalid change counts in git log');
+      }
+      cur.f.push([indexOf(fileIdx, files, path), add, del]);
     }
+    const status = await exited;
+    if (status.error) throw status.error;
+    if (status.code !== 0) {
+      throw new Error(`git log failed (${status.signal || status.code})`);
+    }
+    if (header !== null) throw new Error('Incomplete commit provenance in git log');
+  } catch (error) {
+    child.kill();
+    await exited;
+    throw error;
   }
-  await new Promise((resolve) => child.on('close', resolve));
-  commits.reverse(); // git prints newest first
-  return { authors, files, commits };
+  return { authors, files, commits: commits.reverse() };
 }
