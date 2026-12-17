@@ -1,0 +1,18 @@
+.contribution-report { display:grid; gap:.85rem; min-width:0; font-size:.82rem; }
+.contribution-card { min-width:0; padding:.7rem .55rem .65rem; border:1px solid #262f39; border-radius:.9rem; color:#dce4ec; background:#0d1117; }
+.contribution-months, .contribution-cells { display:grid; grid-template-columns:repeat(53,minmax(0,1fr)); gap:clamp(1px,.18vw,2px); }
+.contribution-months { min-height:1.1rem; font-size:.59rem; white-space:nowrap; }
+.contribution-cells { grid-template-rows:repeat(7,auto); grid-auto-flow:column; }
+.contribution-cell { display:block; min-width:0; width:100%; aspect-ratio:1; min-height:0; border:0; padding:0; border-radius:2px; background:#161b22; }
+button.contribution-cell { cursor:pointer; }
+.contribution-cell[aria-pressed=true] { outline:1px solid #fff; outline-offset:1px; }
+.contribution-cell[data-level="outside"] { opacity:.35; }
+.contribution-cell[data-level="1"] { background:#0e4429; }
+.contribution-cell[data-level="2"] { background:#006d32; }
+.contribution-cell[data-level="3"] { background:#26a641; }
+.contribution-cell[data-level="4"] { background:#39d353; }
+.contribution-date { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; }
+.contribution-date select { max-width:100%; }
+.contribution-list { display:grid; gap:.35rem; }
+.contribution-list li { display:flex; align-items:center; justify-content:space-between; gap:.4rem; border-bottom:1px solid #d4e2ec; padding:.35rem 0; overflow-wrap:anywhere; }
+.contribution-list small { display:block; color:#526977; }

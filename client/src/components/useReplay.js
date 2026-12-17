@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 
 export function useReplay(data) {
   const state = useRef(null);
@@ -13,7 +13,7 @@ export function useReplay(data) {
     return first;
   }, [data]);
 
-  function at(idx) {
+  const at = useCallback((idx) => {
     let s = state.current;
     if (!s || idx < s.idx || s.data !== data) {
       s = state.current = {
@@ -36,7 +36,7 @@ export function useReplay(data) {
     }
     s.idx = Math.max(s.idx, idx);
     return s;
-  }
+  }, [data]);
 
-  return { firstIdx, at };
+  return useMemo(() => ({ firstIdx, at }), [firstIdx, at]);
 }

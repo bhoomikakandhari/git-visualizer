@@ -5,7 +5,7 @@
     "dev": "node --env-file=.env --watch src/index.js",
     "worker": "node --env-file=.env --watch src/worker/index.js",
     "parse": "node src/worker/cli.js",
-    "test": "node --test",
+    "test": "node --test test/*.test.js",
     "lint": "eslint src test",
     "meta": "node --env-file=.env src/meta-cli.js",
     "dbtest": "node --env-file=.env src/db-test.js",

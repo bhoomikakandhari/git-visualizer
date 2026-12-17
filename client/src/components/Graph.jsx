@@ -1,237 +1,190 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as d3 from 'd3';
-import { colorFor, clusterColor } from '../lib.js';
+import { colorFor } from '../lib.js';
 
-const MAX_FILES = 1500;
-const parentOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
+import { buildLayout, mapFit } from '../graph-layout.js';
+const GLYPHS = {
+  file: 'M-.32-.47H.08L.34-.21V.4Q.34.47.27.47H-.27Q-.34.47-.34.4V-.4Q-.34-.47-.27-.47Z',
+  folder: 'M-.48-.31Q-.48-.38-.4-.38H-.12L.02-.23H.4Q.48-.23.48-.15V.31Q.48.39.40.39H-.4Q-.48.39-.48.31Z',
+};
+const DETAILS = { file: 'M.06-.42V-.19H.30 M-.18.02H.18 M-.18.20H.13', folder: 'M-.41-.09H.41' };
 
-function buildLayout(data, firstIdx) {
-  const order = data.files
-    .map((_, i) => i)
-    .filter((i) => firstIdx[i] >= 0)
-    .sort((a, b) => data.files[b].commits - data.files[a].commits)
-    .slice(0, MAX_FILES);
-
-  const root = { id: '', kind: 'dir', r: 3, first: Infinity };
-  const nodes = [root];
-  const byId = new Map([['', root]]);
-  const links = [];
-
-  const ensureDir = (path) => {
-    if (byId.has(path)) return byId.get(path);
-    const parent = ensureDir(parentOf(path));
-    const n = { id: path, kind: 'dir', r: 2.5, first: Infinity };
-    nodes.push(n);
-    byId.set(path, n);
-    links.push({ source: parent.id, target: n.id });
-    return n;
-  };
-
-  for (const fi of order) {
-    const f = data.files[fi];
-    const parent = ensureDir(parentOf(f.path));
-    const n = { id: 'f:' + fi, kind: 'file', file: fi, r: 3, first: firstIdx[fi] };
-    nodes.push(n);
-    links.push({ source: parent.id, target: n.id });
-    let p = parentOf(f.path);
-    for (;;) {
-      const d = byId.get(p);
-      d.first = Math.min(d.first, n.first);
-      if (p === '') break;
-      p = parentOf(p);
-    }
-  }
-
-  const sim = d3
-    .forceSimulation(nodes)
-    .force('link', d3.forceLink(links).id((d) => d.id).distance((l) => (l.target.kind === 'dir' ? 26 : 12)).strength(0.9))
-    .force('charge', d3.forceManyBody().strength((d) => (d.kind === 'dir' ? -60 : -10)).distanceMax(250))
-    .force('collide', d3.forceCollide((d) => (d.kind === 'file' ? 4 : d.r) + 0.8))
-    .stop();
-  for (let i = 0; i < 260; i++) sim.tick();
-
-  const R = d3.max(nodes, (n) => Math.hypot(n.x, n.y)) || 100;
-  const tree = d3.quadtree().x((n) => n.x).y((n) => n.y).addAll(nodes);
-  const fileNode = new Map(nodes.filter((n) => n.kind === 'file').map((n) => [n.file, n]));
-  return { nodes, links, R, tree, fileNode };
+function glyph(ctx, paths, node, size, fill, strength) {
+  ctx.save();
+  ctx.translate(node.x, node.y);
+  ctx.scale(size, size);
+  ctx.translate(.04, .12);
+  ctx.fillStyle = 'rgba(31,71,100,.20)';
+  ctx.fill(paths.body);
+  ctx.translate(-.04, -.12);
+  ctx.fillStyle = fill;
+  ctx.fill(paths.body);
+  ctx.strokeStyle = strength ? '#0b4e70' : 'rgba(16,54,79,.72)';
+  ctx.lineWidth = strength ? .095 : .055;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.stroke(paths.body);
+  ctx.stroke(paths.detail);
+  ctx.restore();
 }
 
-export default function Graph({ data, replay, idx, selected, onSelect, colorMode, exportRef }) {
+export default function Graph({ data, replay, idx, selected, onSelect, labels, repoName = 'Repository', focusRequest = 0 }) {
   const canvas = useRef(null);
-  const wrap = useRef(null);
-  const layout = useMemo(() => buildLayout(data, replay.firstIdx), [data, replay.firstIdx]);
+  const wrapper = useRef(null);
   const live = useRef({});
-  live.current = { selected, data, layout, idx, replay, colorMode };
-  const tf = useRef(d3.zoomIdentity);
-
-  // lets the page ask this component for a PNG of the canvas
-  if (exportRef) {
-    exportRef.current = (filename) =>
-      canvas.current?.toBlob((blob) => {
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = filename;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-      });
-  }
+  const controls = useRef({});
+  const baseLayout = useMemo(() => buildLayout(data, replay.firstIdx), [data, replay.firstIdx]);
+  const extraFile = baseLayout.byFile.has(selected) ? null : selected;
+  const layout = useMemo(() => extraFile == null ? baseLayout : buildLayout(data, replay.firstIdx, extraFile),
+    [baseLayout, data, replay.firstIdx, extraFile]);
+  useLayoutEffect(() => { live.current = { idx, selected, onSelect, focusRequest }; }, [idx, selected, onSelect, focusRequest]);
 
   useEffect(() => {
     const cv = canvas.current;
-    const box = wrap.current;
-    let w = 0;
-    let h = 0;
-    let raf;
-
+    const box = wrapper.current;
+    const ctx = cv.getContext('2d');
+    if (!ctx) return;
+    const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    const paths = Object.fromEntries(Object.entries(GLYPHS).map(([key, path]) => [
+      key, { body: new Path2D(path), detail: new Path2D(DETAILS[key]) },
+    ]));
+    let w = 0, h = 0, raf, hovered, hoverStart, lastDpr;
+    let lastFocus = 0;
+    let transform = d3.zoomIdentity;
+    const behavior = d3.zoom().on('zoom', (event) => { transform = event.transform; });
+    const sel = d3.select(cv).call(behavior).on('dblclick.zoom', null);
+    const home = (overview = false) => {
+      const { fit, scale } = mapFit(layout.bounds, w, h, overview);
+      behavior.scaleExtent([Math.min(.045, Math.max(.002, fit)), 5]);
+      sel.interrupt().call(behavior.transform, d3.zoomIdentity.translate(w / 2, 42).scale(scale));
+    };
+    const focus = (node) => {
+      if (!w || !h) return;
+      const next = d3.zoomIdentity.translate(w / 2, h / 2).scale(Math.max(1.75, transform.k))
+        .translate(-node.x, -node.y);
+      sel.interrupt();
+      if (motion?.matches) sel.call(behavior.transform, next);
+      else sel.transition().duration(640).ease(d3.easeCubicInOut).call(behavior.transform, next);
+    };
+    controls.current = {
+      home: () => home(true),
+      in: () => sel.interrupt().call(behavior.scaleBy, 1.35),
+      out: () => sel.interrupt().call(behavior.scaleBy, 1 / 1.35),
+    };
     const fit = () => {
-      const dpr = window.devicePixelRatio || 1;
-      w = box.clientWidth;
-      h = box.clientHeight;
-      cv.width = w * dpr;
-      cv.height = h * dpr;
-      cv.style.width = w + 'px';
-      cv.style.height = h + 'px';
-    };
-
-    const zoom = d3.zoom().scaleExtent([0.2, 12]).on('zoom', (e) => (tf.current = e.transform));
-    const sel = d3.select(cv).call(zoom).on('dblclick.zoom', null);
-    const home = () => {
-      const k = Math.min(w, h) / 2 / (layout.R * 1.2 + 20);
-      sel.call(zoom.transform, d3.zoomIdentity.translate(w / 2, h / 2).scale(k));
-    };
-
-    const ro = new ResizeObserver(() => {
-      fit();
+      const dpr = Math.min(window.devicePixelRatio || 1, 3);
+      if (w === box.clientWidth && h === box.clientHeight && dpr === lastDpr) return;
+      w = box.clientWidth; h = box.clientHeight; lastDpr = dpr;
+      cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
       home();
-    });
-    ro.observe(box);
-    fit();
-    home();
-
-    const onClick = (e) => {
-      const r = cv.getBoundingClientRect();
-      const t = tf.current;
-      const x = (e.clientX - r.left - t.x) / t.k;
-      const y = (e.clientY - r.top - t.y) / t.k;
-      const n = layout.tree.find(x, y, 14 / t.k);
-      const now = live.current.idx;
-      onSelect(n && n.kind === 'file' && n.first <= now ? n.file : null);
     };
+    const observer = new ResizeObserver(fit);
+    observer.observe(box);
+    fit();
+
+    function hit(event) {
+      const r = cv.getBoundingClientRect();
+      const [x, y] = transform.invert([event.clientX - r.left, event.clientY - r.top]);
+      const node = layout.tree.find(x, y, 12 / transform.k);
+      return node && node.first <= live.current.idx ? node : null;
+    }
+    function onMove(event) {
+      const next = hit(event);
+      if (next !== hovered) { hovered = next; hoverStart = performance.now(); }
+      cv.style.cursor = hovered ? 'pointer' : 'grab';
+    }
+    function onLeave() { hovered = null; }
+    function onClick(event) {
+      const node = hit(event);
+      if (node) live.current.onSelect(node.file);
+    }
+    cv.addEventListener('pointermove', onMove);
+    cv.addEventListener('pointerleave', onLeave);
     cv.addEventListener('click', onClick);
 
-    const draw = (now) => {
-      const { selected, data, layout, idx, replay, colorMode } = live.current;
-      const s = replay.at(idx);
-      const t = tf.current;
-      const dpr = window.devicePixelRatio || 1;
-      const ctx = cv.getContext('2d');
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.fillStyle = '#0e1220';
-      ctx.fillRect(0, 0, w, h);
+    const curve = d3.linkVertical().context(ctx).x((n) => n.x).y((n) => n.y);
+    let replayFrame, state, lastPaint;
+    function draw(now) {
+      raf = requestAnimationFrame(draw);
+      const { idx: frame, selected: selectedFile, focusRequest: request } = live.current;
+      if (request && request !== lastFocus) {
+        lastFocus = request;
+        const node = layout.byFile.get(selectedFile);
+        if (node && node.first <= frame) { hovered = null; focus(node); }
+      }
+      const t = transform;
+      const pulse = hovered && !motion?.matches ? Math.max(0, 1 - (now - hoverStart) / 220) : 0;
+      const paintKey = [frame, selectedFile, hovered?.file, pulse, t.x, t.y, t.k, w, h, lastDpr].join('/');
+      if (lastPaint === paintKey) return;
+      lastPaint = paintKey;
+      if (replayFrame !== frame) { state = replay.at(frame); replayFrame = frame; }
+      ctx.setTransform(lastDpr, 0, 0, lastDpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      if (!w || !h) return;
       ctx.translate(t.x, t.y);
       ctx.scale(t.k, t.k);
-
-      const visible = (n) => n.first <= idx;
-      const pulseWindow = Math.max(3, data.commits.length / 80);
-
-      ctx.strokeStyle = 'rgba(160,170,210,0.13)';
-      ctx.lineWidth = 0.6 / t.k;
+      const visible = (n) => n.first <= frame;
+      const within = (n) => {
+        const [x, y] = t.apply([n.x, n.y]);
+        return x > -35 && x < w + 35 && y > -30 && y < h + 30;
+      };
+      ctx.strokeStyle = 'rgba(41,101,135,.27)';
+      ctx.lineWidth = .8 / t.k;
       ctx.beginPath();
-      for (const l of layout.links) {
-        if (!visible(l.target)) continue;
-        ctx.moveTo(l.source.x, l.source.y);
-        ctx.lineTo(l.target.x, l.target.y);
+      for (const [source, target] of layout.links) {
+        if (visible(target)) curve({ source, target });
       }
       ctx.stroke();
-
       for (const n of layout.nodes) {
-        if (!visible(n)) continue;
-        let r = n.r;
-        let color = '#2b3354';
-        if (n.kind === 'file') {
-          const f = data.files[n.file];
-          r = Math.min(12, 2 + Math.sqrt(s.lines[n.file]) * 0.12);
-          color = colorMode === 'cluster' ? clusterColor(f.cluster) : colorFor(f.path);
-        }
-        ctx.fillStyle = color;
-        ctx.beginPath();
-        ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
-        ctx.fill();
-
-        if (n.kind === 'file') {
-          const age = idx - s.last[n.file];
-          if (age >= 0 && age < pulseWindow) {
-            ctx.strokeStyle = `rgba(255,255,255,${1 - age / pulseWindow})`;
-            ctx.lineWidth = 1.5 / t.k;
-            ctx.beginPath();
-            ctx.arc(n.x, n.y, r + 2 + (age / pulseWindow) * 4, 0, Math.PI * 2);
-            ctx.stroke();
-          }
-          if (data.files[n.file].hot) {
-            ctx.strokeStyle = '#ffb347';
-            ctx.lineWidth = 1.2 / t.k;
-            ctx.beginPath();
-            ctx.arc(n.x, n.y, r + 1.5, 0, Math.PI * 2);
-            ctx.stroke();
-          }
-        }
+        if (!visible(n) || !within(n)) continue;
+        const isFile = n.kind === 'file';
+        const active = isFile && (n === hovered || n.file === selectedFile);
+        const recent = isFile && state.last[n.file] === frame;
+        const size = Math.min(20, Math.max(t.k < .18 ? 3 : 6, 11 * t.k)) / t.k * (active ? 1.22 + .13 * pulse : recent ? 1.13 : 1);
+        glyph(ctx, paths[n.kind], n, size, active ? '#8ddcf3' : isFile ? colorFor(data.files[n.file].path) : '#92bcd7', active);
       }
-
-      // Contributor orbits
-      const top = [...s.authorCommits.keys()]
-        .filter((a) => s.authorCommits[a] > 0)
-        .sort((a, b) => s.authorCommits[b] - s.authorCommits[a])
-        .slice(0, 12);
-      top.forEach((a, i) => {
-        const ang = (i / top.length) * Math.PI * 2 + now * 0.00012;
-        const rr = layout.R * 1.12 + (i % 2) * 14;
-        const x = Math.cos(ang) * rr;
-        const y = Math.sin(ang) * rr;
-        const target = layout.fileNode.get(s.authorLast[a]);
-        if (target && visible(target)) {
-          ctx.strokeStyle = 'rgba(255,179,71,0.22)';
-          ctx.lineWidth = 0.8 / t.k;
-          ctx.beginPath();
-          ctx.moveTo(x, y);
-          ctx.lineTo(target.x, target.y);
-          ctx.stroke();
-        }
-        ctx.fillStyle = '#ffb347';
-        ctx.beginPath();
-        ctx.arc(x, y, 2.5 + Math.sqrt(s.authorCommits[a]) * 0.35, 0, Math.PI * 2);
-        ctx.fill();
-        if (i < 5) {
-          ctx.fillStyle = '#e9e5da';
-          ctx.font = `${11 / t.k}px "Bricolage Grotesque", sans-serif`;
-          ctx.fillText(data.authors[a], x + 8 / t.k, y + 3 / t.k);
-        }
-      });
-
-      if (selected != null) {
-        const n = layout.nodes.find((q) => q.file === selected);
-        if (n && visible(n)) {
-          ctx.strokeStyle = '#ffffff';
-          ctx.lineWidth = 2 / t.k;
-          ctx.beginPath();
-          ctx.arc(n.x, n.y, 12 / Math.sqrt(t.k) + 4, 0, Math.PI * 2);
-          ctx.stroke();
-        }
+      // Render the active file label in screen space so it stays small at every zoom.
+      const label = hovered && visible(hovered) ? hovered : layout.byFile.get(selectedFile);
+      const [rootX, rootY] = t.apply([0, 0]);
+      if (rootX >= 0 && rootX <= w && rootY >= 27 && rootY <= h) {
+        ctx.save();
+        ctx.setTransform(lastDpr, 0, 0, lastDpr, 0, 0);
+        ctx.fillStyle = '#103b53';
+        ctx.font = '700 13px "DM Sans", system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(repoName, rootX, rootY - 13, Math.min(220, w - 24));
+        ctx.restore();
       }
-      raf = requestAnimationFrame(draw);
-    };
+      if (label && visible(label) && within(label)) {
+        const [x, y] = t.apply([label.x, label.y]);
+        ctx.setTransform(lastDpr, 0, 0, lastDpr, 0, 0);
+        ctx.fillStyle = '#103b53';
+        ctx.font = '600 12px "DM Sans", system-ui, sans-serif';
+        ctx.save();
+        ctx.shadowColor = '#f4fbff'; ctx.shadowBlur = 4;
+        ctx.fillText(label.name, Math.max(6, Math.min(x + 13, w - ctx.measureText(label.name).width - 8)), Math.max(14, y - 9), Math.max(20, w - 20));
+        ctx.restore();
+      }
+    }
     raf = requestAnimationFrame(draw);
-
     return () => {
       cancelAnimationFrame(raf);
-      ro.disconnect();
+      observer.disconnect();
+      cv.removeEventListener('pointermove', onMove);
+      cv.removeEventListener('pointerleave', onLeave);
       cv.removeEventListener('click', onClick);
-      sel.on('.zoom', null);
+      sel.interrupt().on('.zoom', null);
     };
-  }, [layout, onSelect]);
+  }, [layout, replay, data, repoName]);
 
   return (
-    <div ref={wrap} className="h-full w-full">
-      <canvas ref={canvas} className="block" aria-label="Repository file graph" />
+    <div ref={wrapper} className="replay-graph relative h-full w-full">
+      <canvas ref={canvas} className="block size-full touch-none" aria-label={labels.map} />
+      <div className="replay-map-controls">
+        <button type="button" className="replay-button replay-icon-button" aria-label={labels.zoomOut} onClick={() => controls.current.out?.()}>−</button>
+        <button type="button" className="replay-button" onClick={() => controls.current.home?.()}>{labels.reset}</button>
+        <button type="button" className="replay-button replay-icon-button" aria-label={labels.zoomIn} onClick={() => controls.current.in?.()}>+</button>
+      </div>
     </div>
   );
 }

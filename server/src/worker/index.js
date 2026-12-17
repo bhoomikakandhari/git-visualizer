@@ -25,6 +25,7 @@ const worker = new Worker(
       step('Reading commit history', 30);
       const parsed = await parseLog(dir, {
         maxCommits: config.maxCommits,
+        headSha: meta.headSha ?? '',
         onProgress: (n) =>
           step(`Read ${n.toLocaleString()} commits`, Math.min(30 + (n / config.maxCommits) * 40, 70)),
       });

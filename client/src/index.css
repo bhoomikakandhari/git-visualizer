@@ -1,7 +1,23 @@
 @import "tailwindcss";
 
+@font-face {
+  font-family: "DM Sans";
+  src: url("./assets/fonts/dm-sans-latin.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: Ranchers;
+  src: url("./assets/fonts/ranchers-latin.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
 @theme {
-  --font-sans: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Google Sans", ui-sans-serif, system-ui, sans-serif;
   --color-ink: #0e1220;
   --color-panel: #151a2c;
   --color-line: #262d47;
@@ -13,3 +29,55 @@
 html, body, #root { height: 100%; }
 body { background: var(--color-ink); color: var(--color-bone); font-family: var(--font-sans); }
 :focus-visible { outline: 2px solid var(--color-ember); outline-offset: 2px; }
+
+.repo-composer {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  width: 100%;
+  max-width: 37rem;
+  padding: 0.3rem;
+  border: 1px solid var(--color-line);
+  border-radius: 999px;
+  background: var(--color-panel);
+}
+
+.repo-composer:focus-within { border-color: var(--color-ember); }
+
+.repo-composer-input {
+  min-width: 0;
+  min-height: 2.75rem;
+  flex: 1;
+  padding-inline: clamp(0.45rem, 3vw, 1rem);
+  border-radius: inherit;
+  background: transparent;
+  font: inherit;
+}
+
+.repo-composer-input:focus-visible { outline-offset: -2px; }
+
+.repo-composer-submit {
+  flex: none;
+  min-height: 2.75rem;
+  border-radius: inherit;
+  padding-inline: clamp(0.7rem, 3vw, 1.25rem);
+}
+
+.review-jump-controls {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.375rem;
+}
+
+.review-jump-controls .review-jump {
+  min-height: 2.25rem;
+  min-width: 0;
+  padding: 0.25rem 0.35rem;
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  line-height: 1.15;
+}
+
+@media (max-width: 340px) {
+  .review-jump-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
