@@ -4,6 +4,7 @@ import RepositoryOwner from './RepositoryOwner.jsx';
 import FileSnapshot from './FileSnapshot.jsx';
 import ReplayIcon from './ReplayIcon.jsx';
 import Contributions from './Contributions.jsx';
+import { GUIDE_LANGUAGES, buildRepositoryGuide } from '../repo-guide.js';
 import { availableFiles, fileDate, replayCopy } from './replay-ui.js';
 
 function ChangeNavigator({ data, fileIdx, indices, idx, onJump, locale }) {
@@ -32,8 +33,8 @@ function ChangeNavigator({ data, fileIdx, indices, idx, onJump, locale }) {
             <li key={index}>
               <button type="button" onClick={() => onJump(index)}
                 aria-current={index === idx ? 'step' : undefined} className="replay-file-row">
-                <span><strong>#{index + 1}</strong> · {fileDate(time, locale)}<small>{author}</small></span>
-                <span className="shrink-0 tabular-nums">+{added} / −{deleted}</span>
+                <span><strong>Commit #{index + 1}</strong> · {fileDate(time, locale)}<small>{author} · {data.commits[index]?.sha?.slice(0, 8) || "SHA unavailable"}</small></span>
+                <span className="shrink-0 tabular-nums"><b className="replay-lines-added">+{added}</b> / <b className="replay-lines-deleted">−{deleted}</b></span>
               </button>
             </li>
           ))}
@@ -52,6 +53,7 @@ function ChangeNavigator({ data, fileIdx, indices, idx, onJump, locale }) {
 
 const filePageSize = 75;
 export default function ReviewPanel({ owner, repo, playing, data, idx, selected, changeIndex, view, autoFrame, onSelect, onJump, onView, onBack, locale }) {
+  const [guideLocale, setGuideLocale] = useState('en');
   const [query, setQuery] = useState('');
   const [excludeGenerated, setExcludeGenerated] = useState(false);
   const [limit, setLimit] = useState(filePageSize);
@@ -65,7 +67,11 @@ export default function ReviewPanel({ owner, repo, playing, data, idx, selected,
   })).sort((a, b) => a.path.localeCompare(b.path, 'en', { numeric: true })), [data.files, changeIndex]);
   const matches = useMemo(() => view === 'files' ? availableFiles(inventory, idx, query, excludeGenerated, isGeneratedPath) : [],
     [inventory, idx, query, excludeGenerated, view]);
-  const readme = inventory.find(({ path }) => /^readme(?:\.[\w.-]+)?$/i.test(path));
+  const readme = inventory.find(({ path, changed }) => changed <= idx && /^readme(?:\.[\w.-]+)?$/i.test(path));
+  const guide = useMemo(() => view === 'guide' ? buildRepositoryGuide({
+    language: guideLocale, description: data.meta?.description,
+    paths: inventory.filter(file => file.changed <= idx).map(file => file.path),
+  }) : null, [view, guideLocale, inventory, data.meta?.description, idx]);
   const file = data.files[selected];
   const section = view === 'source' ? t.fileContent : t[view];
   const menu = ['files', 'contributions', 'guide'];
@@ -73,7 +79,7 @@ export default function ReviewPanel({ owner, repo, playing, data, idx, selected,
     <aside className="replay-sidebar" aria-labelledby={headingId}>
       <div className="replay-sidebar-title">
         <ReplayIcon type="github" className="size-5 shrink-0" />
-        <h2 id={headingId}>{t.preview}</h2>
+        <h2 id={headingId}>Information</h2>
       </div>
       <RepositoryOwner owner={owner} locale={locale} />
       {view === 'menu' ? (
@@ -112,10 +118,20 @@ export default function ReviewPanel({ owner, repo, playing, data, idx, selected,
               onClick={() => setLimit(limit + filePageSize)}>{t.moreFiles}</button>}
           </>}
           {view === 'contributions' && <Contributions commits={data.commits} authors={data.authors} onSelectFrame={onJump} locale={locale} />}
-          {view === 'guide' && <div className="space-y-4 text-sm leading-relaxed">
-            <p>{t.guideIntro}</p>
-            {readme && <button className="replay-button" type="button" onClick={() => onSelect(readme.i)}>{t.readme}</button>}
-          </div>}
+          {guide && <section className="space-y-4 text-sm leading-relaxed" lang={guideLocale === 'hinglish' ? 'en-IN' : guideLocale}>
+            <label className="flex flex-wrap items-center gap-2">
+              {guide.language}
+              <select className="replay-button" value={guideLocale} onChange={event => setGuideLocale(event.target.value)}>
+                {GUIDE_LANGUAGES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+            <p>{guide.purpose}</p>
+            <p>{guide.instructions}</p>
+            <h4 className="font-semibold">{guide.evidence}</h4>
+            <ul className="list-disc space-y-1 pl-4">{guide.notes.map(note => <li key={note}>{note}</li>)}</ul>
+            <p className="text-xs text-mute">{guide.source}</p>
+            {readme && <button className="replay-button" type="button" onClick={() => onSelect(readme.i)}>README</button>}
+          </section>}
           {view === 'source' && file && (
             <div className="space-y-5">
               <p className="replay-path">{file.path}</p>

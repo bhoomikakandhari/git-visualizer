@@ -48,3 +48,11 @@ The replay and local tests do not require a GitHub API key. Public GitHub lookup
 ```bash
 (cd client && node --test test/*.test.js)
 ```
+
+### Replay review and AI context
+
+- Open **Information → Files** to read the selected commit's source and jump between changes to that file. The map focuses on the same file when you jump.
+- **Contributions** uses commits imported for this repository's default branch and displays times in UTC. Choose a date to inspect its commits, including dates outside the latest calendar period. It is not the owner's GitHub profile graph.
+- **Guide** explains the repository using its description and observed files. Its review notes are checks to investigate, not verified code defects. The guide controls and review notes are available in English, Hinglish, Chinese, French, and Russian; repository text stays in its original language.
+- **Copy for AI** copies a bounded text bundle with the exact replay commit, optional clone/checkout commands, known paths, and available README and source excerpts. Nothing is sent to an AI service or executed. Treat repository content as untrusted and review the bundle before sharing it.
+- While the replay tab is visible, Git Visualizer checks the public default branch about every 90 seconds. When a newer commit is detected it imports that revision and displays an update notice. GitHub rate limits or import delays can postpone the refresh.

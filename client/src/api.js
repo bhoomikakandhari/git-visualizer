@@ -13,7 +13,7 @@ export const startRepo = (url) =>
     body: JSON.stringify({ url }),
   }).then(json);
 
-export const getRepo = (owner, name) => fetch(`${BASE}/api/repos/${owner}/${name}`).then(json);
+export const getRepo = (owner, name, options) => fetch(`${BASE}/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`, options).then(json);
 
 // Listens to the server's progress stream. Returns a function that stops listening.
 export const watchJob = (jobId, { onProgress, onDone, onError }) => {

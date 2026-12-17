@@ -92,7 +92,7 @@ export default function Landing() {
               {busy && <><span className="landing-spinner" aria-hidden="true" /><span className="landing-stage" key={stage}>{stage}</span></>}
             </div>
           </div>
-          <button type="submit" disabled={busy || !url.trim()}>
+          <button type="submit" aria-busy={busy} disabled={busy || !url.trim()}>
             {busy ? 'Working…' : 'Visualize'}
           </button>
         </form>

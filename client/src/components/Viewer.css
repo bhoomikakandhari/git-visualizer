@@ -77,13 +77,12 @@
   .replay-workspace *, .replay-workspace *::before, .replay-workspace *::after { animation: none !important; transition: none !important; }
 }
 .replay-graph { background-color: #e5f5fc; background-image: radial-gradient(circle at 64% 55%, #fff9, transparent 65%), linear-gradient(135deg, #e8f7ff, #d7edf8); }
-.replay-workspace .contribution-report { border-color: #c5dbe6; color: #173548; background: linear-gradient(155deg, #fff, #f0f8fd); }
-.replay-workspace .contribution-report :is(p, time, .contribution-months, .contribution-weekdays) { color: #476378; }
-.replay-workspace .contribution-report :is(button, select) { color: #13354b; border-color: #c3d5df; border-radius: 999px; background: linear-gradient(165deg, #fff, #e6f2f9); }
-.replay-workspace .contribution-report .contribution-list li { border-color: #d4e2ec; }
-.replay-workspace .contribution-report [data-level="outside"] { background: repeating-linear-gradient(135deg,#f0f4f7 0 3px,#d5e0e8 3px 4px); }
-.replay-workspace .contribution-report [data-level="0"] { background: #e1e9ed; }
-.replay-workspace .contribution-report [data-level="1"] { background: #73c994; }
-.replay-workspace .contribution-report [data-level="2"] { background: #42bd72; }
-.replay-workspace .contribution-report [data-level="3"] { background: #1cbf59; }
-.replay-workspace .contribution-report [data-level="4"] { background: #2be96d; border-color: #169a49; }
+
+.replay-sidebar-view { animation: replay-panel-in .36s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes replay-panel-in { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
+.replay-lines-added { color:#136b38; }
+.replay-lines-deleted { color:#a12632; }
+.replay-footer-date { color:#264961; font-size:.8rem; text-align:right; white-space:nowrap; }
+.replay-footer-date > div { justify-content:flex-end; }
+.replay-live-note { background:#e2f5ff; border-bottom:1px solid #b9d9ea; padding:.55rem 1.25rem; color:#204b64; font-size:.85rem; }
+@media (max-width:640px) { .replay-footer { flex-wrap:wrap; } .replay-footer-date { width:100%; } }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import ReplayIcon from './ReplayIcon.jsx';
 import { replayCopy } from './replay-ui.js';
 import { fetchFileSnapshot, fileSnapshotTarget } from '../github-replay.js';
 
@@ -48,7 +49,7 @@ export default function FileSnapshot({ owner, repo, sha, path, auto = false, loc
             <button type="button" className="replay-button text-xs disabled:opacity-50" disabled={result?.kind === 'loading'} onClick={show}>
               {result?.kind === 'loading' ? copy.loading : result ? copy.reloadFile : copy.loadFile}
             </button>
-            <a href={target.web} className="text-xs text-ember underline" target="_blank" rel="noopener noreferrer">{copy.github} ↗</a>
+            <a href={target.web} className="replay-button" aria-label="Open file on GitHub" target="_blank" rel="noopener noreferrer"><ReplayIcon type="github" />Open</a>
           </div>
           {result?.kind === 'text' ? (
             <pre tabIndex={0} className="replay-source max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-xl p-3 text-xs">

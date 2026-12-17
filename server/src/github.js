@@ -33,6 +33,7 @@ async function gh(path) {
 /** Repo info (size, stars, default branch) plus the head commit SHA. Rejects oversized repos. */
 export async function fetchRepoMeta({ owner, name }) {
   const r = await gh(`/repos/${owner}/${name}`);
+  if (r.private || (r.visibility && r.visibility !== 'public')) throw httpError(404, 'Repository not found, or it is private.');
   if (r.size > config.maxRepoKb) {
     throw httpError(
       413,
