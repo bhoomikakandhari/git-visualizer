@@ -2,7 +2,7 @@ import { config } from './config.js';
 
 export const httpError = (status, message) => Object.assign(new Error(message), { status });
 
-/** Accepts https://github.com/owner/repo, github.com/owner/repo(.git) or just owner/repo. */
+/* Accepts https://github.com/owner/repo, github.com/owner/repo(.git) or just owner/repo. */
 export function parseRepoUrl(input) {
   const text = String(input).trim();
   const m =
@@ -13,13 +13,18 @@ export function parseRepoUrl(input) {
 }
 
 async function gh(path) {
-  const res = await fetch(`https://api.github.com${path}`, {
-    headers: {
-      Accept: 'application/vnd.github+json',
-      'User-Agent': 'git-visualizer',
-      ...(config.githubToken && { Authorization: `Bearer ${config.githubToken}` }),
-    },
-  });
+  let res;
+  try {
+    res = await fetch(`https://api.github.com${path}`, {
+      headers: {
+        Accept: 'application/vnd.github+json',
+        'User-Agent': 'git-visualizer',
+        ...(config.githubToken && { Authorization: `Bearer ${config.githubToken}` }),
+      },
+    });
+  } catch {
+    throw httpError(502, 'Unable to reach the GitHub API. Check server network connectivity.');
+  }
   if (res.status === 404) throw httpError(404, 'Repository not found, or it is private.');
   if (res.status === 403 || res.status === 429) {
     const reset = res.headers.get('x-ratelimit-reset');
