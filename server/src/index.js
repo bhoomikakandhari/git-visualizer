@@ -11,7 +11,18 @@ import { Repo, loadProcessed } from './models/Repo.js';
 await mongoose.connect(config.mongoUrl);
 
 const app = express();
-app.use(cors({ origin: config.clientOrigin.split(',') }));
+const allowedOrigins = config.clientOrigin
+  .split(',')
+  .map((origin) => origin.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+app.use(
+  cors({
+    origin(origin, callback) {
+      const normalizedOrigin = origin?.replace(/\/+$/, '');
+      callback(null, !normalizedOrigin || allowedOrigins.includes('*') || allowedOrigins.includes(normalizedOrigin));
+    },
+  })
+);
 app.use(express.json());
 app.set('trust proxy', 1);
 app.use(
@@ -28,12 +39,10 @@ app.use(
 
 app.get('/api/health', (_req, res) => res.json({ ok: true }));
 
-// Start (or reuse) processing for a repo.
 app.post('/api/repos', async (req, res, next) => {
   try {
     const meta = await fetchRepoMeta(parseRepoUrl(req.body.url));
 
-    // Cache hit: this repo at this commit is already processed.
     const cached = await Repo.exists({ key: meta.key, headSha: meta.headSha, status: 'ready' });
     if (cached) return res.json({ ready: true, key: meta.key });
 
@@ -113,7 +122,8 @@ app.get('/api/repos/:owner/:name', async (req, res, next) => {
   }
 });
 
-app.use((err, _req, res, _next) => {
+app.use((err, _req, res, next) => {
+  void next;
   console.error(err.message);
   res.status(err.status || 500).json({ error: err.message || 'Server error' });
 });

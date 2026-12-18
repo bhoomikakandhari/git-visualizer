@@ -1,19 +1,42 @@
-const BASE = import.meta.env.VITE_API_URL || ''; // empty in dev: the Vite proxy forwards /api to port 4000
+const configuredBase = String(import.meta.env.VITE_API_URL || '').trim();
+const BASE = configuredBase === '/' ? '' : configuredBase.replace(/\/+$/, ''); // empty in dev: Vite proxies /api
 
 async function json(res) {
-  const body = await res.json().catch(() => ({}));
+  const text = await res.text();
+  let body = {};
+  if (text) {
+    try {
+      body = JSON.parse(text);
+    } catch {
+      if (res.ok) throw new Error('The API returned an invalid response.');
+    }
+  }
   if (!res.ok) throw new Error(body.error || `Request failed (${res.status})`);
   return body;
 }
 
+async function apiFetch(path, options) {
+  try {
+    return await fetch(`${BASE}${path}`, options).then(json);
+  } catch (e) {
+    if (e instanceof TypeError) {
+      throw new Error(
+        `Unable to reach the API server${BASE ? ` at ${BASE}` : ''}. Check VITE_API_URL and server availability.`,
+        { cause: e }
+      );
+    }
+    throw e;
+  }
+}
+
 export const startRepo = (url) =>
-  fetch(`${BASE}/api/repos`, {
+  apiFetch('/api/repos', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ url }),
-  }).then(json);
+  });
 
-export const getRepo = (owner, name) => fetch(`${BASE}/api/repos/${owner}/${name}`).then(json);
+export const getRepo = (owner, name) => apiFetch(`/api/repos/${owner}/${name}`);
 
 // Listens to the server's progress stream. Returns a function that stops listening.
 export const watchJob = (jobId, { onProgress, onDone, onError }) => {
@@ -25,7 +48,14 @@ export const watchJob = (jobId, { onProgress, onDone, onError }) => {
   });
   es.addEventListener('error', (e) => {
     es.close();
-    onError(e.data ? JSON.parse(e.data).message : 'Lost connection to the server.');
+    if (e.data) {
+      try {
+        onError(JSON.parse(e.data).message);
+        return;
+      } catch {
+      }
+    }
+    onError('Lost connection to the server.');
   });
   return () => es.close();
 };
